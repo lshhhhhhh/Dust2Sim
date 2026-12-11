@@ -1,6 +1,20 @@
 # 准备本地地图数据
 
-裁判读取仓库根部 `dust2/` 的 11 个文件。比赛运行需要导航、碰撞与数值表，雷达图片只用于节目美术。游戏资源、第三方二进制和赛事私有参赛包由使用者自行提供。
+## 直接安装
+
+在仓库根目录执行一次以下命令，即可离线运行模拟赛。
+
+```powershell
+.venv\Scripts\python tools/import_map.py --download
+```
+
+安装器从 Dust2Sim 发布页读取 10 张预计算表，从 AWPy 的几何数据包读取 `de_dust2.mesh`。它在临时目录中逐个检查 SHA-256，全部通过后一次性安装到 `dust2/`。已有地图时，重复执行只检查本地文件。[11 项文件清单](../tools/map-files.json)
+
+如果自动下载受阻，可以手动下载 [Dust2Sim 模拟器数据表](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip) 和 [AWPy geometry.zip](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip)。把两个 ZIP 放在仓库根目录，直接运行以下命令。
+
+```powershell
+.venv\Scripts\python tools/import_map.py --archives Dust2Sim-1.0.0-tables.zip geometry.zip
+```
 
 ## 已有兼容的 Dust2Sim 参赛包
 
@@ -8,7 +22,7 @@
 .venv\Scripts\python tools/import_map.py "路径\参赛包.zip"
 ```
 
-导入器只读取清单列出的地图文件，逐项检查 SHA-256，全部通过后一次性安装。它不会执行包里的选手或教练代码。[11 项文件清单](../tools/map-files.json)
+导入器只读取清单列出的地图文件。
 
 ## 从原始输入构建
 

@@ -8,27 +8,33 @@ Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams
 
 ## Run your first round
 
-From the repository root, use Windows PowerShell and 64-bit Python 3.12.
+Unpack the [source ZIP](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-source.zip) or clone this repository. Open Windows PowerShell in the project root and use 64-bit Python 3.12. You can train bots with Python and the map data alone. Recording a DEM also requires a local CS2 server.
 
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python dust2sim.py --version
-```
-
-Prepare the map once. If you already have a compatible Dust2Sim kit, run `.venv\Scripts\python tools/import_map.py "path\to\kit.zip"`. To build it yourself, collect `de_dust2.nav`, `de_dust2.mesh` and `map_data.json` from the pinned AWPy release in an `input/` directory. Export `baked_bomb_damage.vdata_c` from your local Dust II VPK to `input/baked_bomb_damage.vdata` as text KV3. With the local server prepared as described below, install `tools/requirements-map.txt` and run `.venv\Scripts\python tools/build_map.py input input/baked_bomb_damage.vdata`. The resulting `dust2/` directory can be reused offline. [AWPy map data](https://github.com/pnxenopoulos/awpy-data/releases/tag/2000950) · [Source 2 Viewer](https://valveresourceformat.github.io/) · [Map setup guide in Chinese](docs/map-data.md)
-
-```powershell
+.venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```
 
-This plays one round with the starter script in all ten slots and writes `out/match.json`. Omit `--rounds` to play a full regulation match.
+The installer downloads about 67 MB of [Dust2Sim tables](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip) and [AWPy geometry](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip), verifies the files and installs them in `dust2/`. You can then train offline. If you downloaded both ZIPs manually, use `.venv\Scripts\python tools/import_map.py --archives Dust2Sim-1.0.0-tables.zip geometry.zip` instead of the download command. [Other map setup options in Chinese](docs/map-data.md)
 
-## Bring your own player
+The last command plays one round with [Easy Bot](easy_bot.py) in all ten slots and writes `out/match.json`. Omit `--rounds` to play a full regulation match.
 
-Copy the [starter player](seat_starter.py) and edit `decide(obs, memory)`. For example, during the buy phase a captain can return `{"action": ["buy", "armor"], "say": "ATTACK A"}` to buy armor and call an A attack. Teammates receive the message on the next tick. Each player can use `memory` to remember the call for the rest of the round. It resets at the start of the next round. [Actions and observation fields in Chinese](docs/protocol.md)
+## Play against Easy Bot
 
-Pass ten script paths after `--lineup` on the `scrim` command. The first five slots start on T and the last five on CT. Add `--strict` to give each slot its own process and enforce response deadlines. Both modes execute the submitted Python code, so run third-party scripts in a controlled environment.
+Copy [`easy_bot.py`](easy_bot.py) to `player.py` and edit `decide(obs, memory)`. This example starts your script in the five T slots and Easy Bot in the five CT slots.
+
+```powershell
+$lineup = @("player.py") * 5 + @("easy_bot.py") * 5
+.venv\Scripts\python dust2sim.py scrim --lineup @lineup --seed 100 --replay out/training.json
+```
+
+At tick zero of each round, `obs["board"]` includes the sites, entrances and navigation file path. Import `XYZ` and `EDGES` from [`map_dust2.py`](map_dust2.py) to access node coordinates and neighbors. For example, `EDGES[obs["me"]["node"]]` lists the outgoing links from your current node. [Actions and observation fields in Chinese](docs/protocol.md)
+
+During the buy phase a captain can return `{"action": ["buy", "armor"], "say": "ATTACK A"}` to buy armor and call an A attack. Teammates receive the message on the next tick. Each player can use `memory` to remember the call for the rest of the round. It resets at the start of the next round.
+
+You can pass ten different script paths after `--lineup`. Add `--strict` to give each slot its own process and enforce response deadlines. Both modes execute the submitted Python code, so run third-party scripts in a controlled environment.
 
 ## Watch a round in CS2
 

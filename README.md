@@ -8,27 +8,33 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 ## 跑第一局
 
-以下命令使用 Windows PowerShell 和 Python 3.12 x64。在仓库根目录运行。
+下载[源码包](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-source.zip)并解压，或克隆本仓库。在项目根目录打开 Windows PowerShell，使用 Python 3.12 x64 运行以下命令。训练 Bot 只需要 Python 和地图数据，录制 DEM 时才需要 CS2 专服。
 
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python dust2sim.py --version
-```
-
-首次运行需要准备本地地图。可以从 AWPy 的导航和几何数据及本机 CS2 游戏文件构建，也可以从已有的兼容参赛包导入。生成的 `dust2/` 可以离线重复使用。[地图准备步骤](docs/map-data.md)
-
-```powershell
+.venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```
 
-这条命令让十个席位都使用内置选手，打一局并写出 `out/match.json`。省略 `--rounds` 即可打完整场常规赛。
+首次安装会下载约 67 MB 的[模拟器数据表](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip)和 [AWPy 地图几何数据](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip)，校验后安装到 `dust2/`。以后可以离线训练。[手动下载与导入](docs/map-data.md)
 
-## 接入自己的选手
+默认由十个 [Easy Bot](easy_bot.py) 打一局，回放写入 `out/match.json`。省略 `--rounds` 即可打完整场常规赛。
 
-复制 [示例选手](seat_starter.py)，修改 `decide(obs, memory)`。例如，购买阶段的队长可以返回 `{"action": ["buy", "armor"], "say": "ATTACK A"}`，在买甲的同时告诉队友进攻 A。队友在下一拍收到消息。`memory` 可以记住本小局的战术，下一小局开始时清空。[选手动作与观察字段](docs/protocol.md)
+## 用自己的 Bot 挑战 Easy Bot
 
-在 `scrim` 命令后加上 `--lineup` 及十个脚本路径。前五席先攻，后五席先守。可加 `--strict` 为每席单独计时、运行独立进程。两种模式都会执行脚本中的 Python 代码，请在受控环境运行第三方脚本。
+把 [`easy_bot.py`](easy_bot.py) 复制为 `player.py`，修改其中的 `decide(obs, memory)`。下面的命令让你的脚本控制先攻的五个席位，Easy Bot 控制先守的五个席位。
+
+```powershell
+$lineup = @("player.py") * 5 + @("easy_bot.py") * 5
+.venv\Scripts\python dust2sim.py scrim --lineup @lineup --seed 100 --replay out/training.json
+```
+
+每局第 0 拍的 `obs["board"]` 给出包点、入口和导航文件路径。脚本可以从 [`map_dust2.py`](map_dust2.py) 读取节点坐标 `XYZ` 和相邻节点 `EDGES`。例如，`EDGES[obs["me"]["node"]]` 列出当前节点的所有直接出口。[选手动作与观察字段](docs/protocol.md)
+
+购买阶段的队长可以返回 `{"action": ["buy", "armor"], "say": "ATTACK A"}`，在买甲的同时告诉队友进攻 A。队友在下一拍收到消息。`memory` 可以记住本小局的战术，下一小局开始时清空。
+
+`--lineup` 支持十个不同的脚本路径。可加 `--strict` 为每席单独计时、运行独立进程。两种模式都会执行脚本中的 Python 代码，请在受控环境运行第三方脚本。
 
 ## 写出游戏 DEM
 

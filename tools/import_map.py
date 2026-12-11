@@ -1,4 +1,4 @@
-"""Install validated data files from a compatible local Dust2Sim kit."""
+"""Install verified Dust2Sim map data from GitHub, local archives, or a team kit."""
 import argparse
 import hashlib
 import gzip
@@ -6,11 +6,15 @@ import json
 import shutil
 from pathlib import Path
 import tempfile
-from zipfile import ZipFile
+from urllib.request import urlopen
+from zipfile import BadZipFile, ZipFile
 
 TOOLS = Path(__file__).resolve().parent
 EXPECTED = json.loads((TOOLS/"map-files.json").read_bytes())
 DEST = TOOLS.parent/"dust2"
+TABLES_URL = "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip"
+GEOMETRY_URL = "https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip"
+MESH = "de_dust2.mesh"
 
 
 def check(folder, *, packed=False):
@@ -21,25 +25,57 @@ def check(folder, *, packed=False):
                 raise ValueError(f"Incompatible map file: {name}")
 
 
-def main():
-    cli=argparse.ArgumentParser(description=__doc__)
-    action=cli.add_mutually_exclusive_group(required=True)
-    action.add_argument("kit",type=Path,nargs="?")
-    action.add_argument("--check",action="store_true",help="Check installed, decompressed map contents")
-    args=cli.parse_args()
-    if args.check or DEST.exists():
-        check(DEST)
-        print("The installed map matches the archived competition kit.")
-        return
-    with ZipFile(args.kit) as source, tempfile.TemporaryDirectory(dir=DEST.parent) as scratch:
-        stage=Path(scratch)/"dust2"
+def download(url, target):
+    print(f"Downloading {url}", flush=True)
+    with urlopen(url, timeout=60) as response, target.open("wb") as output:
+        shutil.copyfileobj(response, output)
+    return target
+
+
+def extract_map(archive, stage, names, prefix=""):
+    with ZipFile(archive) as source:
+        for name in names:
+            with source.open(prefix + name) as src, (stage / name).open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+
+
+def install(args):
+    with tempfile.TemporaryDirectory(dir=DEST.parent) as scratch:
+        folder = Path(scratch)
+        stage = folder / "dust2"
         stage.mkdir()
-        for name in EXPECTED:
-            with source.open("Dust2Sim/dust2/"+name) as src, (stage/name).open("wb") as dst:
-                shutil.copyfileobj(src,dst)
-        check(stage,packed=True)
+        if args.kit:
+            extract_map(args.kit, stage, EXPECTED, "Dust2Sim/dust2/")
+        else:
+            if args.download:
+                tables = download(TABLES_URL, folder / "tables.zip")
+                geometry = download(GEOMETRY_URL, folder / "geometry.zip")
+            else:
+                tables, geometry = args.archives
+            extract_map(tables, stage, EXPECTED.keys() - {MESH})
+            extract_map(geometry, stage, [MESH])
+        check(stage, packed=True)
         stage.rename(DEST)
-    print(f"Installed {len(EXPECTED)} validated map files.")
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    action = cli.add_mutually_exclusive_group(required=True)
+    action.add_argument("kit", type=Path, nargs="?", help="Compatible Dust2Sim kit ZIP")
+    action.add_argument("--download", action="store_true", help="Fetch simulator tables and AWPy geometry")
+    action.add_argument("--archives", nargs=2, type=Path, metavar=("TABLES", "GEOMETRY"),
+                        help="Install from the two downloaded ZIP files offline")
+    action.add_argument("--check", action="store_true", help="Verify installed map contents")
+    args = cli.parse_args()
+    try:
+        if args.check or DEST.exists():
+            check(DEST)
+            print("Installed map verified.")
+        else:
+            install(args)
+            print(f"Installed {len(EXPECTED)} validated map files.")
+    except (OSError, BadZipFile, KeyError, ValueError, EOFError) as error:
+        cli.error(f"Map setup failed: {error}. See docs/map-data.md.")
 
 
 if __name__=="__main__":

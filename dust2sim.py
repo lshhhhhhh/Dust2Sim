@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 RELEASE = json.loads((ROOT / "release.json").read_bytes())
-STARTER = ROOT / "seat_starter.py"
+EASY_BOT = ROOT / "easy_bot.py"
 
 
 def main():
@@ -17,14 +17,15 @@ def main():
     worker = commands.add_parser("worker", help="Read observations and write actions as JSON lines")
     worker.add_argument("player", type=Path)
     play = commands.add_parser("scrim", help="Run a regulation match or the first N rounds")
-    play.add_argument("--lineup", type=Path, nargs=10, metavar="PLAYER", default=[STARTER]*10)
+    play.add_argument("--lineup", type=Path, nargs=10, metavar="PLAYER", default=[EASY_BOT]*10,
+                      help="Ten player scripts in starting T, CT order (default: ten Easy Bots)")
     play.add_argument("--rounds", type=int, choices=range(1,25), default=24)
     play.add_argument("--seed", type=int, default=100)
     play.add_argument("--strict", action="store_true", help="Run trusted players in ten timed workers")
     play.add_argument("--replay", type=Path, required=True)
     args = cli.parse_args()
     if not (ROOT/"dust2/navigation.json").is_file():
-        cli.error("Map data is missing. See docs/map-data.md.")
+        cli.error("Map data is missing. Run python tools/import_map.py --download or see docs/map-data.md.")
     from runner import read_player, regulation
     if args.command == "worker":
         decide = read_player(args.player)
