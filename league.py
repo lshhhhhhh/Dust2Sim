@@ -1,0 +1,1070 @@
+"""Economy rounds and observer-specific flash cues for the 2D league."""
+import math
+import heapq
+import cover
+import c4_blast
+from team_buy import BUY_TICKS, TRANSFERABLE, shop_tick
+import lateral
+from map_dust2 import WALK_GOAL
+import random
+from collections import Counter, defaultdict
+from functools import lru_cache
+from bodies import EYE, HEIGHT, RADIUS, WIDTH, box_entry
+
+from locomotion import GroundGame, RUN_SPEED, STEP_MS, WALK_RATIO
+from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
+                  KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
+from loadout import GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, WEAPONS, issue_ammo, new_half, purchase, wallet
+from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
+                       exposure_percent, smoke_blocks, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
+
+
+FLASH_TICKS = ticks(1.625)
+FLASH_FULL_SECONDS = 1.88
+FLASH_EFFECT_SECONDS = 5.3
+FLASH_RANGE = 145
+EFFECT_RADIUS = 90
+TURN_SPEED = 60
+HE_TICKS = ticks(1.625)
+FIRE_TRAVEL_TICKS = ticks(1.171875)
+SMOKE_TRAVEL_TICKS = ticks(1.9765625)
+# Public compatibility default for callers that only check whether a path exists.
+AREA_TICKS = HE_TICKS
+TRAVEL_TICKS = {"he": HE_TICKS, "fire": FIRE_TRAVEL_TICKS, "smoke": SMOKE_TRAVEL_TICKS}
+AREA_RANGE = 200
+SMOKE_RANGE = 900
+REACH_BY_KIND = {"flash": FLASH_RANGE, "he": AREA_RANGE, "fire": AREA_RANGE, "smoke": SMOKE_RANGE}
+HE_RADIUS = 46
+FIRE_RADIUS = 28
+SMOKE_EXTINGUISH_RADIUS = 24
+THROW_WINDUP = 6
+THROW_REDRAW = 1
+THROW_TO_GUN = 6
+FIRE_TICKS = ticks(7.03)
+CT_FIRE_TICKS = ticks(5.5)
+WALK_SPEED = WALK_RATIO
+# Dust II overview scale is 4.4 game units per radar pixel.
+FOOTSTEP_RADIUS = 800 / 4.4
+DEFUSE_SOUND_TICKS = ticks(1)
+PLAYER_RADIUS = RADIUS
+FRIENDLY_BULLET_SCALE = .33
+FRIENDLY_HE_SCALE = .85
+FRIENDLY_FIRE_SCALE = .4
+AREA_NAMES = {"he":"手雷","fire":"燃烧弹","smoke":"烟雾弹"}
+BRAKING_PER_TICK = 0.6  # Fraction of full movement speed recovered per 200 ms.
+AWP_HOLD_ANGLE = 10  # Small manual correction around the previously held 3D sightline.
+AWP_HOLD_COS = math.cos(math.radians(AWP_HOLD_ANGLE))
+
+
+def bearing(source, target):
+    x,y = XY[source]
+    tx,ty = XY[target]
+    return math.degrees(math.atan2(ty-y, tx-x)) % 360
+
+
+def delta_angle(target, current):
+    return (target-current+180) % 360-180
+
+
+@lru_cache(maxsize=8192)
+def within_awp_hold(origin, aim, target):
+    line = tuple(b-a for a,b in zip(XYZ[origin],XYZ[aim]))
+    shot = tuple(b-a for a,b in zip(XYZ[origin],XYZ[target]))
+    lengths = math.hypot(*line)*math.hypot(*shot)
+    return lengths > 0 and sum(a*b for a,b in zip(line,shot)) >= lengths*AWP_HOLD_COS
+
+
+@lru_cache(maxsize=4096)
+def item_path(source, target, reach, ticks):
+    """A moving game marker on the nav graph, sampled once per simulation step."""
+    if math.dist(XYZ[source], XYZ[target]) > reach:
+        return ()
+    # A throw must reach its exact target. Walking may substitute a nearby node.
+    if source != target and WALK_GOAL[target] != target:
+        return ()
+    route = directions(target)
+    visited = {source}
+    nodes, distances = [source], [0.]
+    while nodes[-1] != target:
+        other = route.get(nodes[-1])
+        if other is None or other in visited:
+            return ()
+        visited.add(other)
+        length = distances[-1] + math.dist(XYZ[nodes[-1]], XYZ[other])
+        if length > reach:
+            return ()
+        nodes.append(other)
+        distances.append(length)
+    return tuple(nodes[min(range(len(nodes)), key=lambda j: abs(distances[j]-distances[-1]*i/ticks))]
+                 for i in range(ticks+1))
+
+
+def flash_path(source,target):
+    return item_path(source,target,FLASH_RANGE,FLASH_TICKS)
+
+
+@lru_cache(maxsize=4096)
+def area_path(source,target,travel_ticks=AREA_TICKS,*,kind=None,exact=False):
+    """Radar trail for a targeted throw. Smoke uses direct range even without sight."""
+    if kind is None:
+        # Earlier seat scripts identify smoke by passing TRAVEL_TICKS["smoke"].
+        kind = "smoke" if travel_ticks == SMOKE_TRAVEL_TICKS else "he"
+    else:
+        travel_ticks = TRAVEL_TICKS[kind]
+    if kind == "smoke" and not exact:
+        target = smoke_landing(target)
+    reach = REACH_BY_KIND[kind]
+    if math.dist(XYZ[source],XYZ[target]) > reach:
+        return ()
+    if kind == "smoke" or static_visible(source,target):
+        a,b=XY[source],XY[target]
+        return tuple([round(start+(end-start)*i/travel_ticks,2) for start,end in zip(a,b)]
+                     for i in range(travel_ticks+1))
+    return tuple(XY[n] for n in item_path(source,target,reach,travel_ticks))
+
+
+def in_patch(center,node,radius):
+    return math.dist(XYZ[center],XYZ[node])<=radius and static_visible(center,node)
+
+
+def gun_ready_at(unit):
+    return max(unit["ready"], unit["gun_after_throw"])
+
+
+def throw_ready_at(unit):
+    return max(unit["ready"], unit["hands_after_throw"])
+
+
+def throw_status(unit):
+    pending = unit["throwing"]
+    return dict(ready=gun_ready_at(unit),next_throw_turn=throw_ready_at(unit),
+                throwing=dict(pending) if pending is not None else None)
+
+
+@lru_cache(maxsize=8192)
+def smoke_touches_fire(cloud, fire):
+    if math.dist(XYZ[cloud], XYZ[fire]) > SMOKE_EXTINGUISH_RADIUS + FIRE_RADIUS:
+        return False
+    if static_visible(cloud, fire):
+        return True
+    # A ledge can hide both centers while the effects reach common ground.
+    return any(in_patch(cloud,node,SMOKE_EXTINGUISH_RADIUS) and in_patch(fire,node,FIRE_RADIUS)
+               for node in range(len(XYZ)))
+
+
+class LeagueGame(GroundGame, Game):
+    round_ticks = ROUND_TICKS + BUY_TICKS
+
+    def __init__(self, n, seed, accounts=None):
+        super().__init__(n, seed)
+        # Assign the objective independently of the random stream used for shots.
+        self.c4_carrier = random.Random(f"dust-c4:{seed}").randrange(5)
+        self.fire_order_rng = random.Random(f"dust-fire-order:{seed}")
+        self.dropped_c4 = None
+        self.c4_damage = []
+        self.last_dropper = None
+        self.reclaim_at = 0
+        accounts = accounts or [new_half(), new_half()]
+        self.losses = [account["losses"] for account in accounts]
+        self.flashes = []
+        self.airborne = []
+        self.throw_events = []
+        self.fires = {}
+        self.area_events = []
+        self.area_damage = []
+        self.flash_events = []
+        self.next_flash = 0
+        self.edge_markers = {}
+        self.next_markers = {}
+        self.exit_watches = {}
+        self.hits = {}
+        self.priority_offset = seed % 10
+        self.detours = {}
+        self.blocked = set()
+        self.penetrations = []
+        self.impact_records = {}
+        self.shot_intents = {}
+        self.friendly_fire = []
+        self.walking = set()
+        self.footstep_nodes = {}
+        # Private snapshots taken at the instant a CT starts a new defuse.
+        self.defuse_sounds = [{} for _ in self.units]
+        self.buy_receipts = []
+        self.shop_trades = []
+        self.shop_primary = set()
+        self.angle_watches = {}
+        self.awp_holds = {}  # Previous settled hold, also used by the next seat observation.
+        self.next_shot_ms = [0] * len(self.units)
+        self.start_yaw = [0.] * len(self.units)
+        self.moving_preaim = {}
+        self.shot_offsets_ms = []
+        self.shot_health = []
+        self.dropped_kits = Counter()
+        for u in self.units:
+            u.update(he=False,fire=False,defuse_kit=False,throwing=None,hands_after_throw=0,gun_after_throw=0)
+            u.update(accounts[u["side"]]["players"][u["id"]%5])
+            u.update(hp=100, yaw=270 if u["side"] == 0 else 90, blind_until=0, reload_at=0,
+                     speed=0.0, steadiness=100, flash_fade_until=0)
+            issue_ammo(u)
+        self.init_ground()
+
+    def header(self):
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc7-team-buy", prices=PRICES,mid_doors=MID_DOORS,
+                    shop=dict(grenade_limits=GRENADE_LIMITS.copy(), total_grenades=TOTAL_GRENADES,
+                              ordered_items=True, transferable=sorted(TRANSFERABLE)),
+                    aim_turn_deg_per_tick=TURN_SPEED,
+                    awp_hold_angle=AWP_HOLD_ANGLE,
+                    fire_cycle_ms={k:w.cycle_ms for k,w in WEAPONS.items()},
+                    timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,
+                                defuse_ticks=DEFUSE_TICKS, kit_defuse_ticks=KIT_DEFUSE_TICKS),
+                    hearing=dict(defuse_radius=FOOTSTEP_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS),
+                    movement=dict(lateral=dict(units="CS2",directions=16,sample_spacing=lateral.SPACING,
+                                               max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), scoped_awp_ups=100, physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
+                                  contact_response="sweep_slide",body_width=WIDTH,body_height=HEIGHT,objective_reach=STEP,
+                                  jump_routes=[list(route) for route in JUMP_ROUTES]),
+                    penetration={k:dict(max_bodies=w.max_bodies,retained_damage=w.retained_damage)
+                                 for k,w in WEAPONS.items()},
+                    friendly_damage=dict(bullet=FRIENDLY_BULLET_SCALE,he=FRIENDLY_HE_SCALE,fire=FRIENDLY_FIRE_SCALE),
+                    utility=dict(travel_ticks=AREA_TICKS,reach=AREA_RANGE,he_radius=HE_RADIUS,
+                                 windup_ticks=THROW_WINDUP,redraw_ticks=THROW_REDRAW,gun_after_release_ticks=THROW_TO_GUN,
+                                 smoke_extinguish_radius=SMOKE_EXTINGUISH_RADIUS,
+                                 reach_by_kind=REACH_BY_KIND.copy(),
+                                 travel_by_kind={**TRAVEL_TICKS,"flash":FLASH_TICKS},
+                                 fire_radius=FIRE_RADIUS,fire_ticks=FIRE_TICKS,ct_fire_ticks=CT_FIRE_TICKS,
+                                 smoke_ticks=SMOKE_TICKS,smoke_radius=SMOKE_RADIUS,smoke_spots=SMOKE_SPOTS.copy(),
+                                 flash_full_ticks=ticks(FLASH_FULL_SECONDS),
+                                 flash_effect_ticks=ticks(FLASH_EFFECT_SECONDS)),
+                    weapons={k:w.names for k,w in WEAPONS.items()})
+
+    def valid_action(self, op, args):
+        if op in ("move","walk") and args and isinstance(args[0],str):
+            return lateral.valid(args)
+        if op == "scope":
+            return len(args)==1 and type(args[0]) is bool
+        if op in ("give", "buy_for"):
+            return len(args) == 2 and type(args[0]) is int and isinstance(args[1], str)
+        if op == "buy":
+            return all(isinstance(v,str) for v in args)
+        if op in ("strafe","walk") and len(args)==2:
+            return all(type(node) is int and 0 <= node < len(XY) for node in args)
+        if op == "smoke" and len(args)==2:
+            return type(args[0]) is int and 0 <= args[0] < len(XY) and args[1]=="exact"
+        if op in ("flash", "strafe", "walk", "hold", "watch_exit","he","fire") or (op=="smoke" and args):
+            return len(args) == 1 and type(args[0]) is int and 0 <= args[0] < len(XY)
+        if op == "look":
+            return len(args) == 1 and type(args[0]) is int and 0 <= args[0] < 360
+        if op in ("reload", "switch", "drop_c4"):
+            return not args
+        return super().valid_action(op,args)
+
+    def point_heading(self,u,point):
+        x,y,_=self.coordinate(u)
+        return math.degrees(math.atan2(point[1]-y,point[0]-x))%360 if (point[0],point[1])!=(x,y) else u["yaw"]
+
+    def angle_to(self, u, node):
+        if XY[u["pos"]] == XY[node]:
+            return 0
+        return abs(delta_angle(bearing(u["pos"], node), u["yaw"]))
+
+    def perceives(self, u, node):
+        return (u["blind_until"] <= self.turn and self.angle_to(u,node) <= 80
+                and self.visible(u["pos"], node))
+
+    def player_points(self,u,v,*,ignore_smoke=False):
+        smoke = tuple(XYZ[n] for n in self.smoke) if not ignore_smoke else ()
+        return cover.exposed(tuple(self.coordinate(u)),tuple(self.coordinate(v)),smoke,SMOKE_RADIUS)
+
+    def sees_player(self,u,v):
+        if u["blind_until"] > self.turn:
+            return False
+        origin, target = self.coordinate(u), self.coordinate(v)
+        dx,dy = target[0]-origin[0],target[1]-origin[1]
+        if (dx or dy) and abs(delta_angle(math.degrees(math.atan2(dy,dx)),u["yaw"])) > 80:
+            return False
+        return bool(self.player_points(u,v))
+
+    def state(self, side):
+        state = super().state(side)
+        state.update(phase="buy" if self.turn < BUY_TICKS else "live", loss_streak=self.losses[side])
+        for contact in state["allies"] + state["enemies"]:
+            contact["pos"] = list(self.coordinate(self.units[contact["id"]])[:2])
+        for enemy in state["enemies"]:
+            enemy["node"] = self.units[enemy["id"]]["pos"]
+            enemy["has_c4"] = enemy["id"] == self.c4_carrier
+        state["dropped_c4"] = None
+        for u in state["allies"]:
+            actor = self.units[u["id"]]
+            u.update(throw_status(actor))
+            u["use_site"] = self.site_for_unit(actor)
+            u["smoke_cues"] = self.smoke_cues(self.units[u["id"]])
+            u["zones"] = self.visible_zones(self.units[u["id"]])
+            u["footsteps"] = self.heard_steps(self.units[u["id"]], state["seen"][u["id"]])
+            u["defuse_sounds"] = self.heard_defuses(self.units[u["id"]])
+            u["has_c4"] = u["id"] == self.c4_carrier
+            if self.knows_dropped_c4(self.units[u["id"]]):
+                state["dropped_c4"] = self.dropped_c4
+            u["cues"] = []
+            for flash in self.flashes:
+                node = flash["path"][self.turn-flash["start"]]
+                actor = self.units[u["id"]]
+                if u["hp"] and self.cue_visible(actor, node):
+                    u["cues"].append({"id":flash["id"], "node":node})
+        return state
+
+    def knows_dropped_c4(self, unit):
+        return self.dropped_c4 is not None and (
+            unit["side"] == 0 or (unit["hp"] > 0 and self.perceives(unit,self.dropped_c4)))
+
+    def resolve_area_items(self):
+        if not self.airborne and not self.fires:
+            return
+        tick=self.turn+1
+        landed=[p for p in self.airborne if tick >= p["lands"]]
+        self.airborne=[p for p in self.airborne if tick < p["lands"]]
+        self.fires={n:f for n,f in self.fires.items() if f[1]>tick}
+        damage=defaultdict(Counter)
+        # Place every cloud first, including simultaneous throws from opposite sides.
+        for p in landed:
+            n=p["node"]
+            if p["kind"]=="smoke":
+                self.smoke[n]=tick+SMOKE_TICKS
+        for p in landed:
+            kind,owner,n=p["kind"],p["owner"],p["node"]
+            event=dict(kind=kind,owner=owner,pos=XY[n],node=n)
+            if "requested_node" in p:
+                event["requested_node"]=p["requested_node"]
+            self.area_events.append(event)
+            self.events.append(f"{owner} 号的{AREA_NAMES[kind]}落地")
+            if kind=="fire":
+                duration = CT_FIRE_TICKS if self.units[owner]["side"] else FIRE_TICKS
+                self.fires[n]=(owner,tick+duration)
+            elif kind=="he":
+                affected={}
+                for u in self.units:
+                    if u["hp"] and self.affected_at(n,u,HE_RADIUS):
+                        raw=round(55-35*math.dist(XYZ[n],self.coordinate(u))/HE_RADIUS)
+                        amount=self.scaled_damage(owner,u,raw,FRIENDLY_HE_SCALE)
+                        damage[u["id"]][owner,"he"]+=amount
+                        affected[u["id"]]=amount
+                event["affected"]=affected
+        for n in list(self.fires):
+            cloud=next((c for c,until in self.smoke.items()
+                        if until>tick and smoke_touches_fire(c,n)),None)
+            if cloud is not None:
+                del self.fires[n]
+                self.area_events.append(dict(kind="extinguish",pos=XY[n],node=n,smoke_node=cloud))
+                self.events.append("烟雾熄灭火区")
+        for u in self.units:
+            if not u["hp"] or not self.fires:
+                continue
+            nearest=min((n for n in self.fires if self.affected_at(n,u,FIRE_RADIUS)),
+                        key=lambda n:(math.dist(XYZ[n],self.coordinate(u)),n),default=None)
+            if nearest is not None:
+                owner=self.fires[nearest][0]
+                damage[u["id"]][owner,"fire"]+=self.scaled_damage(owner,u,7,FRIENDLY_FIRE_SCALE)
+        for uid,sources in damage.items():
+            victim=self.units[uid]
+            before=victim["hp"]
+            self.apply_combat_damage(victim,sources)
+            self.area_damage.append(dict(seat=uid,hp=before-victim["hp"],node=victim["pos"]))
+            if not victim["hp"]:
+                self.events.append(f"{uid} 号出局")
+
+    def inside_smoke(self, node):
+        return any(math.dist(XYZ[node],XYZ[center]) <= SMOKE_RADIUS for center in self.smoke)
+
+    def visible_zones(self,u):
+        if not u["hp"] or u["blind_until"]>self.turn:
+            return []
+        zones=[dict(kind="fire",node=n,until=until) for n,(_,until) in self.fires.items()
+               if self.perceives(u,n)]
+        for p in self.airborne:
+            if self.perceives(u,p["node"]):
+                zones.append(dict(kind="incoming_"+p["kind"],node=p["node"],until=p["lands"]))
+        for n,until in self.smoke.items():
+            if (self.angle_to(u,n)<=80 and static_visible(u["pos"],n)
+                    and not any(smoke_blocks(u["pos"],n,c) for c in self.smoke if c!=n)):
+                zones.append(dict(kind="smoke",node=n,until=until))
+        return zones
+
+    def smoke_cues(self, observer):
+        if not self.edge_markers or not observer["hp"] or self.inside_smoke(observer["pos"]):
+            return []
+        return sorted({node for uid,node in self.edge_markers.items()
+                       if self.units[uid]["side"] != observer["side"] and self.perceives(observer,node)})
+
+    def reactive_targets(self):
+        for uid,node in self.exit_watches.items():
+            actor = self.units[uid]
+            if not actor["hp"] or not self.perceives(actor,node):
+                continue
+            for target_id,exit_node in self.edge_markers.items():
+                target = self.units[target_id]
+                if (exit_node==node and target["hp"] and target["side"]!=actor["side"]
+                        and (target["pos"]==node or isinstance(self.rails[target_id],lateral.Offset)) and self.sees_player(actor,target)):
+                    yield uid, target_id, None, "预瞄烟口"
+                    break
+        yield from self.angle_targets()
+
+    def after_movement(self, orders):
+        self.resolve_area_items()
+        # A stationary, aligned hold has now lasted a whole decision window.
+        # Also credit a first contact that only entered the line on this boundary.
+        self.awp_holds = {uid:node for uid,(_,node) in self.angle_watches.items()
+                          if self.units[uid]["gun"] == "awp" and self.units[uid]["hp"]
+                          and self.perceives(self.units[uid],node)}
+        # Movement is committed at the decision boundary. A new contact here
+        # gets one reaction at the boundary, never a retroactive 200 ms burst.
+        self.fire_window(self.reactive_targets(), TICK_MS, TICK_MS+1)
+        self.edge_markers = {i:n for i,n in self.next_markers.items() if self.units[i]["hp"]}
+        for ct in self.units[5:]:
+            if not ct["hp"] and ct["defuse_kit"]:
+                self.dropped_kits[ct["pos"]] += 1
+                ct["defuse_kit"] = False
+        for ct in self.units[5:]:
+            if ct["hp"] and not ct["defuse_kit"]:
+                for node in self.dropped_kits:
+                    if self.dropped_kits[node] and self.body_in_reach(ct,node):
+                        self.dropped_kits[node] -= 1
+                        ct["defuse_kit"] = True
+                        break
+        if self.site is not None:
+            return
+        if self.c4_carrier is not None:
+            carrier = self.units[self.c4_carrier]
+            if carrier["hp"] and orders.get(self.c4_carrier, ["wait"])[0] != "drop_c4":
+                return
+            self.dropped_c4 = carrier["pos"]
+            self.last_dropper = self.c4_carrier
+            self.reclaim_at = self.turn + 5
+            self.events.append(f"{self.c4_carrier} 号掉落 C4")
+            self.c4_carrier = None
+        for u in self.units[:5]:
+            if not u["hp"] or not self.body_in_reach(u,self.dropped_c4):
+                continue
+            if u["id"] == self.last_dropper and self.turn < self.reclaim_at:
+                continue
+            self.c4_carrier, self.dropped_c4 = u["id"], None
+            self.events.append(f"{u['id']} 号拾取 C4")
+            break
+
+    def can_plant(self, unit):
+        return unit["id"] == self.c4_carrier
+
+    @staticmethod
+    def in_reach(node, target):
+        return target is not None and math.dist(XYZ[node],XYZ[target]) <= STEP and static_visible(node,target)
+
+    def site_for_unit(self,u):
+        return next((site for site,n in SITES.items() if self.body_in_reach(u,n)),None)
+
+    def affected_at(self,center,u,radius):
+        if not (isinstance(self.rails[u["id"]],lateral.Offset) or self.off_guide(u)):
+            return in_patch(center,u["pos"],radius)
+        feet=self.coordinate(u)
+        return math.dist(XYZ[center],feet)<=radius and cover.clear(cover.eye(XYZ[center]),cover.eye(feet))
+
+    def body_in_reach(self,u,node):
+        if not (isinstance(self.rails[u["id"]],lateral.Offset) or self.off_guide(u)):
+            return self.in_reach(u["pos"],node)
+        return node is not None and math.dist(self.coordinate(u),XYZ[node])<=STEP and cover.clear(cover.eye(self.coordinate(u)),cover.eye(XYZ[node]))
+
+    def site_at(self,node):
+        return next((site for site,target in SITES.items() if self.in_reach(node,target)),None)
+
+    def plant(self, unit, site):
+        super().plant(unit,site)
+        self.c4_carrier = None
+        self.events.append(f"{unit['id']} 号在 {site} 点安放 C4")
+
+    def detonate(self):
+        for unit in self.units:
+            before = unit["hp"]
+            if before <= 0:
+                continue
+            damage = c4_blast.health_loss(self.site, self.coordinate(unit), unit["pos"])
+            if damage:
+                Game.take_damage(self, unit, damage)  # Objective damage has no shooter.
+                after = unit["hp"]
+                self.c4_damage.append(dict(seat=unit["id"], hp_before=before, hp_after=after,
+                                           damage=before-after))
+                if not after:
+                    self.events.append(f"{unit['id']} 号被 C4 爆炸淘汰")
+        super().detonate()
+
+    def c4_frame(self):
+        if self.site is not None:
+            node = SITES[self.site]
+            state = "defused" if self.done and self.winner == 1 else "planted"
+            if self.reason == C4_DETONATED:
+                state = "detonated"
+        elif self.c4_carrier is not None:
+            state, node = "carried", self.units[self.c4_carrier]["pos"]
+        else:
+            state, node = "dropped", self.dropped_c4
+        frame = dict(state=state, carrier=self.c4_carrier, node=node, pos=XY[node])
+        if state == "detonated":
+            frame["damage"] = list(self.c4_damage)
+        return frame
+
+    def cue_visible(self, u, node):
+        return math.dist(XYZ[u["pos"]],XYZ[node]) <= EFFECT_RADIUS and self.perceives(u,node)
+
+    def step(self, orders):
+        if self.done:
+            raise ValueError("Round already settled")
+        if self.turn >= BUY_TICKS:
+            self.shop_trades = []
+            normalized = {s:{uid:(["smoke",self.units[uid]["pos"],"feet"] if a==["smoke"] else a)
+                             for uid,a in squad.items()} for s,squad in orders.items()}
+            return super().step(normalized)
+        self.events = []
+        shop_tick(self, orders)
+        self.turn += 1
+        if self.turn == BUY_TICKS:
+            self.events.append("购买结束")
+        return self.frame()
+
+    def throw_path(self, kind, source, target):
+        if kind == "flash":
+            return flash_path(source,target)
+        return area_path(source,target,kind=kind,exact=True)
+
+    def start_throw(self, u, kind, args):
+        if not u[kind] or self.turn < throw_ready_at(u):
+            return
+        requested = args[0]
+        target = smoke_landing(requested) if kind=="smoke" and len(args)==1 else requested
+        if not self.throw_path(kind,u["pos"],target):
+            return
+        release = self.turn + THROW_WINDUP
+        u["throwing"] = dict(kind=kind, requested=requested, target=target, release=release,
+                             feet=kind=="smoke" and args[1:]==["feet"])
+        u["hands_after_throw"] = release + THROW_REDRAW
+        u["gun_after_throw"] = release + THROW_TO_GUN
+        self.throw_events.append(dict(phase="prepare",kind=kind,owner=u["id"],at=self.turn))
+
+    def release_throws(self):
+        for u in self.units:
+            pending = u["throwing"]
+            if pending is None or (u["hp"] and self.turn < pending["release"]):
+                continue
+            u["throwing"] = None
+            kind, uid = pending["kind"], u["id"]
+            target = u["pos"] if pending["feet"] else pending["target"]
+            path = self.throw_path(kind,u["pos"],target) if u["hp"] else ()
+            if not path:
+                self.throw_events.append(dict(phase="cancel",kind=kind,owner=uid,at=self.turn))
+                u["hands_after_throw"] = u["gun_after_throw"] = self.turn
+                continue
+            if kind=="flash":
+                self.flashes.append(dict(id=self.next_flash,owner=uid,start=self.turn,path=path,first_seen={}))
+                self.next_flash += 1
+                u[kind] -= 1
+            else:
+                flight = dict(kind=kind,owner=uid,node=target,start=self.turn,lands=self.turn+TRAVEL_TICKS[kind],path=path)
+                if not pending["feet"] and target != pending["requested"]:
+                    flight["requested_node"] = pending["requested"]
+                self.airborne.append(flight)
+                u[kind] = False
+            self.events.append(f"{uid} 号投出{AREA_NAMES.get(kind,'闪光弹')}")
+            self.throw_events.append(dict(phase="release",kind=kind,owner=uid,at=self.turn,node=target))
+
+    def prepare_actions(self, orders, units):
+        self.start_yaw = [u["yaw"] for u in self.units]
+        self.aim_nodes = [None]*len(self.units)
+        self.moving_preaim.clear()
+        self.shot_offsets_ms = []
+        self.shot_floor = []
+        self.shot_points = []
+        self.shot_motion = []
+        self.shot_health = []
+        self.flash_events = []
+        self.area_events = []
+        self.area_damage = []
+        self.throw_events = []
+        self.hits = defaultdict(dict)
+        self.shot_intents.clear()
+        self.penetrations = []
+        self.impact_records.clear()
+        self.friendly_fire = []
+        self.next_markers = {}
+        self.exit_watches = {}
+        self.walking.clear()
+        self.footstep_nodes.clear()
+        self.angle_watches.clear()
+        for u in units:
+            uid, pos = u["id"], u["pos"]
+            self.coordinate(u)
+            if pos in AIR_NEXT or ((self.rails[uid].a,self.rails[uid].b) in JUMP_STEPS and 0 < self.rails[uid].fraction < 1):
+                # Committed traversal, including when a player requests a stop or shot.
+                orders[uid] = ["move", AIR_NEXT.get(pos,self.rails[uid].b)]
+            op, *args = orders.get(uid, ["wait"])
+            if op in ("use","drop_c4") and self.turn < u["hands_after_throw"]:
+                orders[uid] = ["wait"]
+                op, args = "wait", []
+            if uid in self.awp_holds and op != "shoot" and (op != "hold" or args[0] != self.awp_holds[uid]):
+                del self.awp_holds[uid]
+            if op == "scope":
+                u["scoped"] = bool(args[0]) and u["gun"] == "awp"
+            heading = u["yaw"]
+            relative = op in ("move","walk") and args and isinstance(args[0],str)
+            if relative:
+                focus = args[2] if len(args) == 3 else self.gaze_nodes[uid]
+                self.relative_moves[uid] = lateral.request(
+                    self.rails[uid], heading, args[0], args[1], focus, op == "walk")
+                # Local destinations have their own continuous coordinates.
+                orders[uid] = ["wait"]
+            elif op != "wait":
+                self.relative_moves.pop(uid, None)
+            if uid in self.relative_moves:
+                request = self.relative_moves[uid]
+                if request.walking:
+                    self.walking.add(uid)
+                if request.focus is not None:
+                    self.aim_nodes[uid] = self.moving_preaim[uid] = request.focus
+                    heading = self.point_heading(u, XYZ[request.focus])
+            elif op == "look":
+                heading = args[0]
+            elif op == "hold":
+                self.aim_nodes[uid] = args[0]
+                heading = bearing(pos,args[0])
+                if (pos != args[0] and u["speed"] == 0 and gun_ready_at(u) <= self.turn
+                        and u["ammo"][u["gun"]] and self.perceives(u,args[0])
+                        and self.covers_angle(u, u["yaw"], args[0])):
+                    self.angle_watches[uid] = (heading,args[0])
+            elif op == "watch_exit" and args[0] in self.smoke_cues(u):
+                self.aim_nodes[uid] = args[0]
+                heading = bearing(pos,args[0])
+                if gun_ready_at(u) <= self.turn and u["ammo"][u["gun"]]:
+                    self.exit_watches[uid] = args[0]
+            elif op in ("strafe","walk") and len(args)==2:
+                goal, focus = args
+                self.moving_preaim[uid] = focus
+                if XY[focus] != XY[pos]:
+                    self.aim_nodes[uid] = focus
+                    heading = bearing(pos,focus)
+                if op=="walk":
+                    self.walking.add(uid)
+                orders[uid] = ["move",goal]
+            elif op in ("move","walk") and len(args) == 1 and 0 <= args[0] < len(XY):
+                next_node = advance(pos,args[0])
+                if next_node != pos:
+                    heading = bearing(pos,next_node)
+                if op == "walk":
+                    self.walking.add(uid)
+                    orders[uid] = ["move",args[0]]
+            elif op == "shoot" and 0 <= args[0] < len(self.units):
+                target = self.units[args[0]]
+                aim = self.shot_aim(u,target)
+                if aim is not None:
+                    self.aim_nodes[uid] = aim
+                    heading = self.point_heading(u,self.coordinate(target) if self.sees_player(u,target) else XYZ[aim])
+                else:
+                    orders[uid] = ["wait"]
+            elif op == "strafe":
+                orders[uid] = ["move", args[0]]
+            elif op in REACH_BY_KIND and args:
+                self.start_throw(u,op,args)
+            elif op == "reload" and not u["reload_at"] and gun_ready_at(u) <= self.turn:
+                gun = u["gun"]
+                if u["ammo"][gun] < WEAPONS[gun].magazine and u["reserve"][gun]:
+                    u["reload_at"] = u["ready"] = self.turn+6
+            elif op == "switch" and u["primary"] and not u["reload_at"] and gun_ready_at(u) <= self.turn:
+                u["scoped"] = False
+                u["gun"] = u["secondary"] if u["gun"] == u["primary"] else u["primary"]
+                u["ready"] = self.turn+1
+            if self.aim_nodes[uid] is not None or op in ("look","move","walk","strafe","shoot"):
+                self.gaze_nodes[uid] = self.aim_nodes[uid]
+            change = delta_angle(heading,u["yaw"])
+            u["yaw"] = (u["yaw"]+max(-TURN_SPEED,min(TURN_SPEED,change))) % 360
+
+    def move_destination(self, unit, goal):
+        return WALK_GOAL[goal] if 0 <= goal < len(XYZ) else unit["pos"]
+
+    def heard_steps(self, listener, visible_ids):
+        if not listener["hp"]:
+            return []
+        return [dict(id=uid,side=self.units[uid]["side"],node=node,pos=XY[node],hit_pct=0)
+                for uid,node in self.footstep_nodes.items()
+                if self.units[uid]["hp"] and self.units[uid]["side"] != listener["side"]
+                and uid not in visible_ids and math.dist(XYZ[node],XYZ[listener["pos"]]) <= FOOTSTEP_RADIUS]
+
+    def covers_angle(self, actor, heading, node):
+        distance = math.dist(XY[actor["pos"]],XY[node])
+        width = math.degrees(math.atan2(PLAYER_RADIUS,distance))
+        return abs(delta_angle(bearing(actor["pos"],node),heading)) <= width
+
+    def angle_targets(self):
+        for uid,(heading,aim_node) in list(self.angle_watches.items()):
+            actor = self.units[uid]
+            if not actor["hp"]:
+                continue
+            origin = actor["pos"]
+            aim_distance = math.dist(XY[origin],XY[aim_node])
+            if not aim_distance:
+                continue
+            slope = (XYZ[aim_node][2]-XYZ[origin][2])/aim_distance
+            targets = (v for v in self.units if v["side"] != actor["side"] and v["hp"]
+                       and self.sees_player(actor,v) and abs(delta_angle(self.point_heading(actor,self.coordinate(v)),heading)) <= math.degrees(math.atan2(PLAYER_RADIUS,math.dist(self.coordinate(actor)[:2],self.coordinate(v)[:2])))
+                       and abs(self.coordinate(v)[2]-self.coordinate(actor)[2]
+                               -slope*math.dist(self.coordinate(actor)[:2],self.coordinate(v)[:2])) <= PLAYER_RADIUS)
+            target = min(targets,key=lambda v: math.dist(XYZ[actor["pos"]],XYZ[v["pos"]]),default=None)
+            if target is not None:
+                del self.angle_watches[uid]
+                yield uid, target["id"], None, "架枪"
+
+    def pauses_at_smoke(self,unit,destination):
+        uid,origin=unit["id"],unit["pos"]
+        return (self.smoke and destination != origin and self.edge_markers.get(uid) != destination
+                and self.angle_to(unit,destination) <= 60 and not self.inside_smoke(destination)
+                and any(until > self.turn+1 and math.dist(XYZ[origin],XYZ[c]) <= SMOKE_RADIUS
+                        for c,until in self.smoke.items()))
+
+    def move_units(self, units, moves):
+        self.ground_step(units,moves)
+        for uid,focus in self.moving_preaim.items():
+            u=self.units[uid]
+            if u["hp"] and (XY[u["pos"]]!=XY[focus] or uid in self.relative_moves):
+                start=self.start_yaw[uid]
+                delta=delta_angle(self.point_heading(u,XYZ[focus]),start)
+                u["yaw"]=(start+max(-TURN_SPEED,min(TURN_SPEED,delta)))%360
+
+    def can_aim_at_sound(self, u, node):
+        if isinstance(self.rails[u["id"]],lateral.Offset) or self.off_guide(u):
+            return (u["blind_until"]<=self.turn and abs(delta_angle(self.point_heading(u,XYZ[node]),u["yaw"]))<=80
+                    and cover.clear(cover.eye(self.coordinate(u)),cover.eye(XYZ[node])))
+        return (u["blind_until"] <= self.turn and self.angle_to(u,node) <= 80
+                and static_visible(u["pos"],node))
+
+    def heard_defuses(self, listener):
+        if not listener["hp"]:
+            return []
+        return [dict(id=uid, side=1, node=node, pos=XY[node], until=until,
+                     hit_pct=round(100*self.chance_at_node(listener,node,0))
+                     if self.can_aim_at_sound(listener,node) else 0)
+                for uid,(node,until) in self.defuse_sounds[listener["id"]].items()]
+
+    def shot_aim(self, u, v):
+        if v is u:
+            return None
+        if v["hp"] and self.sees_player(u,v):
+            return v["pos"]
+        sound = self.defuse_sounds[u["id"]].get(v["id"])
+        if sound and self.can_aim_at_sound(u,sound[0]):
+            return sound[0]
+        return None
+
+    def can_target(self, u, v):
+        return self.shot_aim(u,v) is not None
+
+    def shot_line(self, u, target, *, sound_node=None):
+        """Intersect standing hulls, in entry order, up to the first map obstruction."""
+        start = cover.eye(self.coordinate(u))
+        if sound_node is None:
+            points = self.player_points(u,target)
+            if not points:
+                return []
+            end = points[0]
+        else:
+            end = cover.eye(XYZ[sound_node])
+        length = math.dist(start,end)
+        if not length:
+            return [target] if target["hp"] and target is not u else []
+        direction = tuple((b-a)/length for a,b in zip(start,end))
+        entries = []
+        for body in self.units:
+            if not body["hp"] or body is u:
+                continue
+            x,y,z = self.coordinate(body)
+            entry = box_entry(start,direction,(x-RADIUS,y-RADIUS,z),(x+RADIUS,y+RADIUS,z+HEIGHT),math.inf)
+            if entry is None:
+                continue
+            point = tuple(a+d*(entry+1e-6) for a,d in zip(start,direction))
+            if cover.clear(start,point):
+                entries.append((entry,body["id"]))
+        return [self.units[i] for _,i in sorted(entries)]
+
+    def resolve_fire(self, orders, units):
+        self.firing_orders=orders
+
+    def fire_window(self, targets, begin, end):
+        base = self.turn * TICK_MS
+        pending = []
+        for uid, target, steadiness, watch in targets:
+            actor = self.units[uid]
+            opponent = self.units[target]
+            node = self.shot_aim(actor,opponent)
+            if node is None:
+                continue
+            # A post-movement watch can only use the angle held at this boundary.
+            target_point=self.coordinate(opponent) if self.sees_player(actor,opponent) else XYZ[node]
+            dx,dy = (b-a for a,b in zip(self.coordinate(actor)[:2],target_point[:2]))
+            heading=self.point_heading(actor,target_point)
+            gap=abs(delta_angle(heading,self.start_yaw[uid]))
+            half_width = math.degrees(math.atan2(PLAYER_RADIUS,math.hypot(dx,dy)))
+            if begin==TICK_MS and abs(delta_angle(heading,actor["yaw"]))>half_width:
+                continue
+            align = math.ceil(max(0.,gap-half_width)*TICK_MS/TURN_SPEED) if dx or dy else 0
+            at = max(begin, self.next_shot_ms[uid]-base, align)
+            if gun_ready_at(actor) <= self.turn and at < end:
+                # A boundary reaction uses the angle already held after movement.
+                preaim_gap = abs(delta_angle(heading,actor["yaw"])) if begin == TICK_MS else gap
+                exposure = (25*len(self.player_points(actor,opponent))
+                            if node == opponent["pos"] and self.sees_player(actor,opponent) else 0)
+                # Round only numerical noise in geometrically equal bearings.
+                aim_error = round(preaim_gap, 6) if dx or dy else 0.
+                heapq.heappush(pending, (at, aim_error, -exposure, uid, target, steadiness, watch))
+        while pending:
+            priority = pending[0][:3]  # Earliest ms, closest preaim, most exposed target.
+            tied = []
+            while pending and pending[0][:3] == priority:
+                tied.append(heapq.heappop(pending))
+            # Canonical heap order makes a true tie reproducible with the round seed.
+            if len(tied) > 1:
+                self.fire_order_rng.shuffle(tied)
+            for offset, _, neg_exposure, uid, target, steadiness, watch in tied:
+                actor, opponent = self.units[uid], self.units[target]
+                if not actor["hp"] or not opponent["hp"]:
+                    continue
+                self.sample_motion(offset)
+                damage = {}
+                if not self.fire_bullet(actor, opponent, damage, steadiness=steadiness):
+                    continue
+                self.shot_offsets_ms.append(offset)
+                self.shot_motion.append([actor["speed_ups"],actor["steadiness"]])
+                if watch:
+                    self.events.append(f"{uid} 号{watch}开火")
+                self.resolve_damage(damage)
+                self.shot_health.extend([offset, victim, uid, self.units[victim]["hp"]]
+                                        for victim in damage)
+                following = offset + WEAPONS[actor["gun"]].cycle_ms[actor["side"]]
+                self.next_shot_ms[uid] = base + following
+                # Public ready is the first decision window containing a legal shot.
+                actor["ready"] = self.next_shot_ms[uid] // TICK_MS
+                if following < end:
+                    # Subsequent bullets in this window already track the same static target.
+                    heapq.heappush(pending, (following, 0., neg_exposure, uid, target, steadiness, ""))
+
+    def fire_bullet(self, u, v, damage, *, steadiness=None):
+        gun,uid=u["gun"],u["id"]
+        if not u["ammo"][gun]:
+            return
+        weapon=WEAPONS[gun]
+        sound_node = None
+        if not (v["hp"] and self.sees_player(u,v)):
+            sound_node = self.shot_aim(u,v)
+            if sound_node is None:
+                return
+        line=self.shot_line(u,v,sound_node=sound_node)[:weapon.max_bodies]
+        if not line and sound_node is None:
+            return
+        first=line[0] if line else None
+        hit=bool(first) and self.rng.random()<self.body_chance(u,first,steadiness,ignore_smoke=sound_node is not None)
+        self.awp_holds.pop(uid,None)
+        u["ammo"][gun]-=1
+        point=self.coords[first["id"]] if first else XYZ[sound_node]
+        self.shot_floor.append(point[2])
+        self.shot_points.append(self.player_points(u,v)[0] if sound_node is None else cover.eye(XYZ[sound_node]))
+        self.shots.append([uid,first["id"] if first else v["id"],self.coords[uid][:2],point[:2],hit])
+        if not hit:
+            return True
+        impacts=[]
+        for depth,body in enumerate(line):
+            victim=body["id"]
+            raw=round(weapon.damage*weapon.retained_damage**depth)
+            amount=self.scaled_damage(uid,body,raw,FRIENDLY_BULLET_SCALE)
+            self.shot_intents[uid,victim]=v["id"]
+            self.hits[victim][uid,gun]=amount
+            damage[victim]=damage.get(victim,0)+amount
+            if len(line)>1:
+                impact=dict(target=victim,pos=XY[body["pos"]],hp=0,kill=False)
+                self.impact_records[uid,victim]=impact
+                impacts.append(impact)
+        if impacts:
+            self.penetrations.append(dict(shooter=uid,aimed_at=v["id"],gun=gun,hits=impacts))
+        return True
+
+    def hit_chance(self, u, v, *, steadiness=None):
+        if not self.sees_player(u,v):
+            return 0.
+        return self.body_chance(u,v,steadiness)
+
+    def body_chance(self,u,v,steadiness,*,ignore_smoke=False):
+        exposure = 25*len(self.player_points(u,v,ignore_smoke=ignore_smoke))
+        distance = distance2(self.coordinate(u),self.coordinate(v))
+        return self.chance_at_node(u,v["pos"],v["speed"],steadiness,exposure=exposure,distance=distance)
+
+    def chance_at_node(self, u, node, speed, steadiness=None, *, exposure=None, distance=None):
+        if u["pos"] in AIR_NEXT:
+            return 0.
+        weapon = WEAPONS[u["gun"]]
+        exposed = exposure_percent(u["pos"],node) if exposure is None else exposure
+        if not exposed:
+            return 0.0
+        distance = distance2(XY[u["pos"]],XY[node]) if distance is None else distance
+        chance = weapon.accuracy[0 if distance <= 65**2 else 1 if distance <= 170**2 else 2]
+        stability = u["steadiness"] if steadiness is None else steadiness
+        chance *= stability / 100
+        chance *= (0.55+0.45*exposed/100)*(1-0.18*speed)
+        held = self.awp_holds.get(u["id"])
+        if (held is not None and u["gun"]=="awp" and stability==100 and u["speed"]==0
+                and distance>65**2 and within_awp_hold(u["pos"],held,node)
+                and self.perceives(u,node) and self.visible(u["pos"],held)):
+            # A small correction from a prepared sightline is easier than acquiring a new target.
+            # The league calibrates this separately from stationary weapon accuracy.
+            prepared = .99 - .02*(1-exposed/100) - .01*speed
+            weight = min(1.,(math.sqrt(distance)-65)/(170-65))
+            chance += weight*max(0.,prepared-chance)
+        if u.get("distracted_until", 0) > self.turn:
+            chance *= .8
+        if u["flash_fade_until"] > self.turn:
+            chance *= max(0., (self.turn-u["blind_until"]) / (u["flash_fade_until"]-u["blind_until"]))
+        return chance
+
+    def armored_damage(self, unit, amount):
+        absorbed = min(unit["armor"], amount//4)
+        unit["armor"] -= absorbed
+        super().take_damage(unit,amount-absorbed)
+
+    def take_damage(self, unit, amount):
+        sources = self.hits.pop(unit["id"],None)
+        if sources:
+            self.apply_combat_damage(unit,sources)
+        else:
+            self.armored_damage(unit,amount)
+
+    def scaled_damage(self, owner, victim, raw, scale):
+        if owner != victim["id"] and self.units[owner]["side"] == victim["side"]:
+            return round(raw*scale)
+        return raw
+
+    def apply_combat_damage(self, victim, sources):
+        total = sum(sources.values())
+        before = victim["hp"]
+        self.armored_damage(victim,total)
+        lost = before-victim["hp"]
+        credit = max(sources,key=lambda key:(sources[key],-key[0]))
+        if not victim["hp"]:
+            uid,kind = credit
+            killer = self.units[uid]
+            if killer["side"] != victim["side"]:
+                reward = WEAPONS[kind].reward if kind in WEAPONS else 300
+                killer["cash"] = min(MAX_CASH,killer["cash"]+reward)
+            elif uid != victim["id"]:
+                killer["cash"] = max(0,killer["cash"]-300)
+        if not any((uid != victim["id"] and self.units[uid]["side"] == victim["side"])
+                   or (uid,victim["id"]) in self.impact_records for uid,_ in sources):
+            return
+        # Allocate actual HP after shared armor and overkill, preserving the sum.
+        shares = {k:lost*v//total for k,v in sources.items()}
+        ordered = sorted(sources,key=lambda k:(-(lost*sources[k]%total),k))
+        for k in ordered[:lost-sum(shares.values())]:
+            shares[k] += 1
+        for (uid,kind),hp in shares.items():
+            if kind in WEAPONS and (uid,victim["id"]) in self.impact_records:
+                impact=self.impact_records.pop((uid,victim["id"]))
+                impact.update(hp=hp,kill=not victim["hp"] and credit==(uid,kind))
+            if uid == victim["id"] or self.units[uid]["side"] != victim["side"]:
+                continue
+            teamkill = not victim["hp"] and credit == (uid,kind)
+            if hp or teamkill:
+                event=dict(shooter=uid,target=victim["id"],kind=kind,hp=hp,teamkill=teamkill)
+                if kind in WEAPONS:
+                    event["aimed_at"] = self.shot_intents[uid,victim["id"]]
+                self.friendly_fire.append(event)
+                label = "误杀" if teamkill else "友伤"
+                self.events.append(f"{label} · {uid} 号 → {victim['id']} 号，−{hp} HP")
+
+    def end_tick(self):
+        self.release_throws()
+        if self.site:
+            for sounds in self.defuse_sounds:
+                for uid in [uid for uid,(_,until) in sounds.items() if until <= self.turn]:
+                    del sounds[uid]
+            for ct in self.units[5:]:
+                if ct["hp"] and ct["progress"] == 1:
+                    node = ct["pos"]
+                    self.events.append(f'{ct["id"]} 号开始拆包 · {self.site} 点')
+                    for attacker in self.units[:5]:
+                        if attacker["hp"] and math.dist(XYZ[attacker["pos"]],XYZ[node]) <= FOOTSTEP_RADIUS:
+                            self.defuse_sounds[attacker["id"]][ct["id"]] = (node,self.turn+DEFUSE_SOUND_TICKS)
+        for u in self.units:
+            if u["hp"] and u["reload_at"] == self.turn:
+                gun = u["gun"]
+                count = min(u["reserve"][gun], WEAPONS[gun].magazine-u["ammo"][gun])
+                u["ammo"][gun] += count
+                u["reserve"][gun] -= count
+                u["reload_at"] = 0
+        active = []
+        for f in self.flashes:
+            age = self.turn-f["start"]
+            node = f["path"][age]
+            if age < FLASH_TICKS:
+                active.append(f)
+                continue
+            affected = {}
+            for u in self.units:
+                if not u["hp"] or math.dist(XYZ[u["pos"]],XYZ[node]) > EFFECT_RADIUS:
+                    continue
+                if not self.visible(u["pos"],node):
+                    continue
+                angle = self.angle_to(u,node)
+                strength = 1. if angle <= 45 else .4 if angle <= 110 else 0.
+                full = ticks(FLASH_FULL_SECONDS * strength)
+                if full:
+                    u["blind_until"] = max(u["blind_until"], self.turn+full)
+                    u["flash_fade_until"] = max(u["flash_fade_until"], self.turn+ticks(FLASH_EFFECT_SECONDS*strength))
+                affected[u["id"]] = full
+            notice = {uid:self.turn-t for uid,t in f["first_seen"].items()}
+            self.flash_events.append(dict(owner=f["owner"], node=node, notice=notice, affected=affected,
+                                          trail=[XY[n] for n in f["path"]]))
+            self.events.append(f'{f["owner"]} 号闪光生效 · {sum(bool(n) for n in affected.values())} 人受影响')
+        self.flashes = active
+        # Record only cues the next observation will actually deliver, even if
+        # another flash blinded this player on the same simulation step.
+        for f in active:
+            node = f["path"][self.turn-f["start"]]
+            for u in self.units:
+                if u["hp"] and self.cue_visible(u,node):
+                    f["first_seen"].setdefault(u["id"],self.turn)
+
+    def finish(self, side, reason):
+        super().finish(side, reason)
+        self.losses[side] = 0
+        self.losses[1-side] += 1
+        loss_award = min(3400,1400+500*(self.losses[1-side]-1))
+        for u in self.units:
+            if reason == ROUND_TIME_EXPIRED and u["side"] == 0 and u["hp"] > 0:
+                continue
+            award = 3250 if u["side"] == side else loss_award
+            if self.site and side == 1 and u["side"] == 0:
+                award += 800
+            u["cash"] = min(MAX_CASH,u["cash"]+award)
+
+    def result(self):
+        return dict(super().result(), accounts=[
+            dict(losses=self.losses[s], players=[wallet(u) for u in self.units if u["side"]==s])
+            for s in (0,1)])
+
+    def frame(self):
+        nodes=getattr(self,"aim_nodes",[None]*len(self.units))
+        return dict(super().frame(), units=[[*self.coords[u["id"]][:2], u["hp"],u["progress"],u["pos"]] for u in self.units],
+                    ground_z=[p[2] for p in self.coords], lateral_moves=[lateral.status(p,self.relative_moves.get(i)) for i,p in enumerate(self.rails)],ground_mid=self.midpoint, ground_steps=self.ground_samples,
+                    shot_floor=self.shot_floor, shot_points=self.shot_points, shot_motion=self.shot_motion, moving_preaim=list(self.moving_preaim), aim=[[self.start_yaw[i] if self.turn>BUY_TICKS else u["yaw"],u["yaw"],nodes[i]]
+                                          for i,u in enumerate(self.units)], c4=self.c4_frame(), kit=[
+            [u["cash"],u["gun"],u["ammo"][u["gun"]],u["armor"],u["flash"],u["blind_until"],
+             round(u["yaw"]),u["smoke"],u["he"],u["fire"],u["defuse_kit"]] for u in self.units],
+            shot_offsets_ms=self.shot_offsets_ms,shot_health=self.shot_health,
+            footsteps=list(self.footstep_nodes),walking=sorted(self.walking),friendly_fire=self.friendly_fire,
+            blocked=sorted(self.blocked),penetrations=self.penetrations,
+            steadiness=[u["steadiness"] for u in self.units],
+            cues=[XY[f["path"][self.turn-f["start"]]] for f in self.flashes],
+            flights=[dict(owner=f["owner"],trail=[XY[n] for n in f["path"][:self.turn-f["start"]+1]])
+                     for f in self.flashes],
+            smoke_edges=[dict(seat=uid,pos=XY[node]) for uid,node in self.edge_markers.items()],
+            area_flights=[dict(kind=p["kind"],owner=p["owner"],trail=p["path"][:self.turn-p["start"]+1])
+                          for p in self.airborne],
+            fires=[dict(pos=XY[n],node=n,until=until) for n,(_,until) in self.fires.items()],
+            area_events=self.area_events,area_damage=self.area_damage,throw_events=self.throw_events,
+            bursts=self.flash_events, **({"buy_receipts": self.buy_receipts, "shop_trades": self.shop_trades} if 0 < self.turn <= BUY_TICKS else {}))

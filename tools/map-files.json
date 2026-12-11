@@ -1,0 +1,46 @@
+{
+  "c4-health.bin.gz": {
+    "packed": "883659f4032e692a0cd4aeb5168c02b28f041adc1c0c2acfa5957b6241e1069d",
+    "content": "265e445a221133b5118d1ee3f3aa6868a38fb94eb1ae304577cabc24058d7d6a"
+  },
+  "de_dust2.mesh": {
+    "packed": "a21f26cb5df390dd03e10a8b43da8c89781b5f5c7cf1216a31748fd23a341766",
+    "content": "a21f26cb5df390dd03e10a8b43da8c89781b5f5c7cf1216a31748fd23a341766"
+  },
+  "exposure.bin.gz": {
+    "packed": "9c9c1ccebcf9e9bf3166fc33c6caddd7b416ea9053065177888f6e955ead4bf6",
+    "content": "e102705ed50c18735bc162f46c4f5f0407c55ed0cbd9f623c2ee78f76a992a37"
+  },
+  "flat-tiles.bin.gz": {
+    "packed": "857e638789e67c653b21068c6ec01adafd365c11f070589d45e6106586260026",
+    "content": "5ff0658d3a05fd670ab403a45a98f5cad242e4f9b59055a77785bd7e3a2e1ee0"
+  },
+  "lateral-heights.bin.gz": {
+    "packed": "67536f51027af6f4f6c1a7ff481b1f51059212fc15679fa8c395f9cbe92e9106",
+    "content": "4f805e6e73b63d2f66c2ba632e55a5d91bb5d00baff73579df2924692d7ff3ec"
+  },
+  "navigation.json": {
+    "packed": "c6378056ecf13d76c6d1b0437897945d0e66e4b1e7f86e6c463d281b0b4b5f35",
+    "content": "c6378056ecf13d76c6d1b0437897945d0e66e4b1e7f86e6c463d281b0b4b5f35"
+  },
+  "ramp-creases.bin.gz": {
+    "packed": "8ffcf60a0fc94e24d7f1794a2784bfee4b46e7e248386d52fa8754b164bea9f0",
+    "content": "72017ac945d246dab7d93df4edc31992f2acc364ce9b939a887cd970439ef22c"
+  },
+  "ramp-edges.bin.gz": {
+    "packed": "0ae9ea5d42ca30c622191460c00cd04e63b71143d98a5504168a3f83328a00a9",
+    "content": "6b06efba6fc91873cd7b163e04df55047630c76592641826d25183783e58369a"
+  },
+  "ramp-tiles.bin.gz": {
+    "packed": "cd9fff998689cfd7d36025042344b288e2ac7fdebcdcfb19545132f7b2a664e0",
+    "content": "5da9d659a71549cf850ece77c211a26fde0bf11a5472e8ee05cf10e1b1849a6b"
+  },
+  "shot_clearance.bin.gz": {
+    "packed": "8e1dcae2545e04aba3cdf3dcd452f97df72bcd888b08b1a107919d3cee4ba779",
+    "content": "6d27f1a995c3ae275bab33cead525f7bdef87f66eca08d419a92ed2d393453ac"
+  },
+  "visibility.bin.gz": {
+    "packed": "d6b579cc39cee8a6346de7bfff0dc9235c144b55e1ff8fb18d10500d3cd44145",
+    "content": "61fe52c55a6b2e58b4e313860395dfa368e3740401511a1cf1b3508e109a327a"
+  }
+}
