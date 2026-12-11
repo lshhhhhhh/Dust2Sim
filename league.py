@@ -14,7 +14,8 @@ from bodies import EYE, HEIGHT, RADIUS, WIDTH, box_entry
 from locomotion import GroundGame, RUN_SPEED, STEP_MS, WALK_RATIO
 from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
                   KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
-from loadout import GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, WEAPONS, issue_ammo, new_half, purchase, wallet
+from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, WEAPONS, HIT_LOCATIONS, bullet_damage, issue_ammo,
+                     new_half, purchase, wallet)
 from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
                        exposure_percent, smoke_blocks, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
 
@@ -227,6 +228,7 @@ class LeagueGame(GroundGame, Game):
         self.start_yaw = [0.] * len(self.units)
         self.moving_preaim = {}
         self.shot_offsets_ms = []
+        self.shot_hitgroups = []
         self.shot_health = []
         self.dropped_kits = Counter()
         for u in self.units:
@@ -238,7 +240,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc9-flash", prices=PRICES,mid_doors=MID_DOORS,
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc10-bullets-helmet", prices=PRICES,mid_doors=MID_DOORS,
                     shop=dict(grenade_limits=GRENADE_LIMITS.copy(), total_grenades=TOTAL_GRENADES,
                               ordered_items=True, transferable=sorted(TRANSFERABLE)),
                     aim_turn_deg_per_tick=TURN_SPEED,
@@ -608,6 +610,7 @@ class LeagueGame(GroundGame, Game):
         self.aim_nodes = [None]*len(self.units)
         self.moving_preaim.clear()
         self.shot_offsets_ms = []
+        self.shot_hitgroups = []
         self.shot_floor = []
         self.shot_points = []
         self.shot_motion = []
@@ -900,13 +903,22 @@ class LeagueGame(GroundGame, Game):
         self.shot_floor.append(point[2])
         self.shot_points.append(self.player_points(u,v)[0] if sound_node is None else cover.eye(XYZ[sound_node]))
         self.shots.append([uid,first["id"] if first else v["id"],self.coords[uid][:2],point[:2],hit])
+        self.shot_hitgroups.append(None)
         if not hit:
             return True
         impacts=[]
+        locations=HIT_LOCATIONS[gun]
+        group=self.rng.choices(tuple(locations),weights=tuple(locations.values()))[0]
+        self.shot_hitgroups[-1]=group
         for depth,body in enumerate(line):
             victim=body["id"]
-            raw=round(weapon.damage*weapon.retained_damage**depth)
-            amount=self.scaled_damage(uid,body,raw,FRIENDLY_BULLET_SCALE)
+            distance=math.dist(self.coords[uid],self.coords[victim])*4.4
+            health,armor_loss=bullet_damage(gun,u["side"],group,distance,body["armor"],body.get("helmet",False))
+            scale=weapon.retained_damage**depth
+            if uid != victim and self.units[victim]["side"] == u["side"]:
+                scale*=FRIENDLY_BULLET_SCALE
+            amount=round(health*scale)
+            body["armor"]=max(0,body["armor"]-round(armor_loss*scale))
             self.shot_intents[uid,victim]=v["id"]
             self.hits[victim][uid,gun]=amount
             damage[victim]=damage.get(victim,0)+amount
@@ -955,9 +967,9 @@ class LeagueGame(GroundGame, Game):
             chance *= max(0., (self.turn-u["blind_until"]) / (u["flash_fade_until"]-u["blind_until"]))
         return chance
 
-    def armored_damage(self, unit, amount, he=0):
+    def armored_damage(self, unit, amount, he=0, bullet=0):
         # Bullets: a quarter on armor. HE: HE_ARMOR_SHARE of its part, as measured in CS2.
-        absorbed = min(unit["armor"], (amount-he)//4 + round(he*HE_ARMOR_SHARE))
+        absorbed = min(unit["armor"], (amount-he-bullet)//4 + round(he*HE_ARMOR_SHARE))
         unit["armor"] -= absorbed
         super().take_damage(unit,amount-absorbed)
 
@@ -976,7 +988,8 @@ class LeagueGame(GroundGame, Game):
     def apply_combat_damage(self, victim, sources):
         total = sum(sources.values())
         before = victim["hp"]
-        self.armored_damage(victim,total,sum(v for (_,kind),v in sources.items() if kind=="he"))
+        self.armored_damage(victim,total,sum(v for (_,kind),v in sources.items() if kind=="he"),
+                            sum(v for (_,kind),v in sources.items() if kind in WEAPONS))
         lost = before-victim["hp"]
         credit = max(sources,key=lambda key:(sources[key],-key[0]))
         if not victim["hp"]:
@@ -1100,7 +1113,8 @@ class LeagueGame(GroundGame, Game):
                                           for i,u in enumerate(self.units)], c4=self.c4_frame(), kit=[
             [u["cash"],u["gun"],u["ammo"][u["gun"]],u["armor"],u["flash"],u["blind_until"],
              round(u["yaw"]),u["smoke"],u["he"],u["fire"],u["defuse_kit"]] for u in self.units],
-            shot_offsets_ms=self.shot_offsets_ms,shot_health=self.shot_health,
+            shot_offsets_ms=self.shot_offsets_ms,
+            shot_hitgroups=(self.shot_hitgroups+[None]*len(self.shots))[:len(self.shots)],shot_health=self.shot_health,
             footsteps=list(self.footstep_nodes),walking=sorted(self.walking),friendly_fire=self.friendly_fire,
             blocked=sorted(self.blocked),penetrations=self.penetrations,
             steadiness=[u["steadiness"] for u in self.units],

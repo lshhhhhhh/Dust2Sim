@@ -1,7 +1,7 @@
 {
   "name": "Dust2Sim",
-  "version": "1.1.0-dev.2",
-  "rules_revision": "21-rc9-flash",
+  "version": "1.1.0-dev.3",
+  "rules_revision": "21-rc10-bullets-helmet",
   "legacy_name": "Dust2Sim-v21-rc7-team-buy",
   "legacy_kit_sha256": "bfbb8bc7c8749a53680ce617cefd5fc180a84a3aedf5f504c124f8627aad5788",
   "tick_ms": 200,

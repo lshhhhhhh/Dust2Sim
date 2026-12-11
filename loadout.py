@@ -23,7 +23,44 @@ WEAPONS = {
     "rifle": Weapon(("AK-47", "M4A4"), "primary", 2800, 25, 41, (100,90), (.97,.94,.83), 300, 35, 3, .65),
     "awp": Weapon(("AWP",)*2, "primary", 4750, 5, 135, (1455,1455), (.77,.95,.98), 100, 12, 4, .75),
 }
-GEAR = {"armor": 650, "flash": 200, "smoke": 300, "he": 300, "fire": 500, "defuse_kit": 400}
+# Per-hit damage from CS2 2000952 weapons.vdata, T variant then CT variant:
+# (base damage, headshot multiplier, armor ratio, damage kept per 500 units).
+# Checked against player_hurt damage in CS2 pro demos.
+BALLISTICS = {
+    "pistol": ((30, 4., .94, .85), (35, 4., 1.01, .91)),    # Glock-18, USP-S
+    "smg": ((29, 4., 1.15, .80), (26, 4., 1.20, .87)),      # MAC-10, MP9
+    "rifle": ((36, 4., 1.55, .98), (33, 4., 1.40, .97)),    # AK-47, M4A4
+    "awp": ((115, 4., 1.95, .99), (115, 4., 1.95, .99)),
+}
+# CS2 hitgroup codes: 1 head, 2 chest, 3 stomach, 4/5 arms, 6/7 legs, 8 neck.
+HITGROUP_MULTIPLIER = {2: 1., 3: 1.25, 4: 1., 5: 1., 6: .75, 7: .75}
+ARMORED_GROUPS = {2, 3, 4, 5}          # the head is armored only with a helmet
+# Share of hits by location for each gun class, from CS2 pro demos (provisional:
+# where bullets land is aim, to be refitted with the shooting model).
+HIT_LOCATIONS = {
+    "pistol": {1: .36, 2: .44, 3: .10, 4: .02, 5: .05, 6: .015, 7: .015},
+    "smg": {1: .26, 2: .50, 3: .09, 4: .01, 5: .085, 6: .025, 7: .03},
+    "rifle": {1: .215, 2: .47, 3: .16, 4: .025, 5: .07, 6: .03, 7: .03},
+    "awp": {1: .13, 2: .48, 3: .22, 4: .04, 5: .09, 6: .02, 7: .02},
+}
+
+
+def bullet_damage(gun, side, group, distance, armor, helmet=False):
+    """Health and armor loss of one CS2 bullet. Distance is in CS2 units."""
+    base, head, ratio, keep = BALLISTICS[gun][side]
+    damage = base * (head if group in (1, 8) else HITGROUP_MULTIPLIER[group]) * keep ** (distance / 500)
+    if armor > 0 and (group in ARMORED_GROUPS or (helmet and group in (1, 8))):
+        health = damage * ratio * .5
+        armor_loss = (damage - health) * .5
+        if armor_loss > armor:
+            armor_loss = armor
+            health = damage - armor * 2
+        return int(health), int(armor_loss)
+    return int(damage), 0
+
+
+# "armor" is the vest; "helmet" is CS2 vest + helmet (350 when a full vest is already worn).
+GEAR = {"armor": 650, "helmet": 1000, "flash": 200, "smoke": 300, "he": 300, "fire": 500, "defuse_kit": 400}
 PRICES = {key: w.price for key,w in WEAPONS.items() if w.price} | GEAR
 MAX_CASH = 16000
 GRENADE_LIMITS = {"flash": 2, "smoke": 1, "he": 1, "fire": 1}
@@ -34,14 +71,15 @@ def new_half(cash=800):
     # CS2 mp_starting_losses 1, so a half's first loss pays 1,900.
     return {"losses": 1, "players": [
         {"cash": cash, "primary": None, "secondary": "pistol", "armor": 0,
-         "flash": 0, "smoke": False, "he": False, "fire": False, "defuse_kit": False} for _ in range(5)]}
+         "helmet": False, "flash": 0, "smoke": False, "he": False, "fire": False, "defuse_kit": False} for _ in range(5)]}
 
 
 def wallet(unit):
-    keys = ("cash", "primary", "secondary", "armor", "flash", "smoke", "he", "fire", "defuse_kit")
-    result = {key: unit[key] for key in keys}
+    keys = ("cash", "primary", "secondary", "armor", "helmet", "flash", "smoke", "he", "fire", "defuse_kit")
+    result = {key: unit.get(key, False) for key in keys}
     if not unit["hp"]:
-        result.update(primary=None, secondary="pistol", armor=0, flash=0, smoke=False, he=False, fire=False, defuse_kit=False)
+        result.update(primary=None, secondary="pistol", armor=0, helmet=False, flash=0, smoke=False, he=False, fire=False,
+                      defuse_kit=False)
     return result
 
 
@@ -52,6 +90,16 @@ def issue_ammo(unit):
     unit["gun"] = guns[0]
     unit["ammo"] = {key: WEAPONS[key].magazine for key in guns}
     unit["reserve"] = {key: 3*WEAPONS[key].magazine for key in guns}
+
+
+def item_price(unit, item):
+    """CS2 vest + helmet costs 350 over a full vest and 650 to refill a worn helmet's vest."""
+    if item == "helmet":
+        if unit.get("helmet"):
+            return PRICES["armor"]
+        if unit["armor"] >= 100:
+            return PRICES["helmet"] - PRICES["armor"]
+    return PRICES[item]
 
 
 def purchase(unit, items, receipt=None, *, primary_locked=False):
@@ -71,9 +119,10 @@ def purchase(unit, items, receipt=None, *, primary_locked=False):
             reason = "grenades_full"
         elif slot == "primary" and (primary_locked or primary_bought or unit[slot] == item):
             reason = "primary_filled"
-        elif (item == "armor" and unit[item] >= 100) or (item == "defuse_kit" and unit[item]):
+        elif ((item == "armor" and unit[item] >= 100) or (item == "defuse_kit" and unit[item])
+              or (item == "helmet" and unit.get("helmet") and unit["armor"] >= 100)):
             reason = "item_full"
-        elif unit["cash"] < PRICES[item]:
+        elif unit["cash"] < item_price(unit, item):
             reason = "insufficient_cash"
         else:
             if slot == "primary":
@@ -81,6 +130,13 @@ def purchase(unit, items, receipt=None, *, primary_locked=False):
                 primary_bought = True
             elif item == "flash":
                 unit[item] += 1
+            elif item == "helmet":
+                unit["cash"] -= item_price(unit, item)
+                unit["armor"], unit["helmet"] = 100, True
+                bought = True
+                if receipt is not None:
+                    receipt.append([item, reason])
+                continue
             else:
                 unit[item] = 100 if item == "armor" else True
             unit["cash"] -= PRICES[item]
