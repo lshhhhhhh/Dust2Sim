@@ -1,5 +1,5 @@
 """Two-second team shop. Seat numbers are absolute within the current side."""
-from loadout import GRENADE_LIMITS, PRICES, TOTAL_GRENADES, WEAPONS, purchase
+from loadout import GRENADE_LIMITS, PRICES, TOTAL_GRENADES, WEAPONS, magazine, price, purchase
 
 BUY_TICKS = 10
 PRIMARY = frozenset(k for k, gun in WEAPONS.items() if gun.slot == "primary")
@@ -24,15 +24,15 @@ def transfer(donor, receiver, item, buy):
         if sum(receiver[k] for k in GRENADE_LIMITS) >= TOTAL_GRENADES:
             return "grenades_full"
     if buy:
-        if donor["cash"] < PRICES[item]:
+        if donor["cash"] < price(donor["side"], item):
             return "insufficient_cash"
-        donor["cash"] -= PRICES[item]
+        donor["cash"] -= price(donor["side"], item)
     elif (donor["primary"] != item if gun else not donor[item]):
         return "not_owned"
     if gun:
         if buy:
-            rounds = WEAPONS[item].magazine
-            reserve = 3 * rounds
+            rounds = magazine(item, receiver["side"])
+            reserve = WEAPONS[item].reserve_clips[receiver["side"]] * rounds
         else:
             rounds = donor["ammo"].pop(item)
             reserve = donor["reserve"].pop(item)

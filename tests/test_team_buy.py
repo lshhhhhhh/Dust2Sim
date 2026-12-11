@@ -21,7 +21,7 @@ class TeamShop(unittest.TestCase):
         self.units[1]["cash"] = 0
         self.assertEqual(self.g.observe(0)["teammates"][0]["cash"], 0)
         self.tick({0: ["buy_for", 1, "rifle"]})
-        self.assertEqual((self.units[0]["cash"], self.units[1]["cash"], self.units[1]["gun"]), (5200, 0, "rifle"))
+        self.assertEqual((self.units[0]["cash"], self.units[1]["cash"], self.units[1]["gun"]), (5300, 0, "rifle"))
         self.assertEqual(self.g.observe(1)["shop_trades"][0]["result"], "delivered")
         self.assertEqual(self.g.observe(5)["shop_trades"], [])
 

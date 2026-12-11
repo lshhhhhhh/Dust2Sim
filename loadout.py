@@ -1,4 +1,4 @@
-"""Dust League shop and primary fire periods from CS2 build 2000950 weapons.vdata."""
+"""Dust League shop, magazines, damage and primary fire periods from CS2 weapons.vdata."""
 from dataclasses import dataclass
 
 
@@ -15,13 +15,22 @@ class Weapon:
     moving_steadiness: int  # Percent of stationary accuracy at full movement speed.
     max_bodies: int
     retained_damage: float
+    # CS2 2000952 weapons.vdata, T variant then CT variant. `price` and `magazine`
+    # above stay single numbers for older scripts; the referee uses these.
+    prices: tuple = (0, 0)
+    magazines: tuple = (0, 0)
+    reserve_clips: tuple = (0, 0)
 
 
 WEAPONS = {
-    "pistol": Weapon(("Glock-18", "USP-S"), "secondary", 0, 12, 30, (150,170), (.93,.82,.58), 300, 75, 2, .4),
-    "smg": Weapon(("MAC-10", "MP9"), "primary", 1200, 24, 25, (75,70), (.95,.85,.53), 600, 85, 2, .5),
-    "rifle": Weapon(("AK-47", "M4A4"), "primary", 2800, 25, 41, (100,90), (.97,.94,.83), 300, 35, 3, .65),
-    "awp": Weapon(("AWP",)*2, "primary", 4750, 5, 135, (1455,1455), (.77,.95,.98), 100, 12, 4, .75),
+    "pistol": Weapon(("Glock-18", "USP-S"), "secondary", 0, 20, 30, (150,170), (.93,.82,.58), 300, 75, 2, .4,
+                     (0, 0), (20, 12), (3, 2)),
+    "smg": Weapon(("MAC-10", "MP9"), "primary", 1250, 30, 25, (75,70), (.95,.85,.53), 600, 85, 2, .5,
+                  (1050, 1250), (30, 30), (3, 2)),
+    "rifle": Weapon(("AK-47", "M4A4"), "primary", 2900, 30, 41, (100,90), (.97,.94,.83), 300, 35, 3, .65,
+                    (2700, 2900), (30, 30), (3, 4)),
+    "awp": Weapon(("AWP",)*2, "primary", 4750, 5, 135, (1455,1455), (.77,.95,.98), 100, 12, 4, .75,
+                  (4750, 4750), (5, 5), (2, 2)),
 }
 # Per-hit damage from CS2 2000952 weapons.vdata, T variant then CT variant:
 # (base damage, headshot multiplier, armor ratio, damage kept per 500 units).
@@ -61,7 +70,20 @@ def bullet_damage(gun, side, group, distance, armor, helmet=False):
 
 # "armor" is the vest; "helmet" is CS2 vest + helmet (350 when a full vest is already worn).
 GEAR = {"armor": 650, "helmet": 1000, "flash": 200, "smoke": 300, "he": 300, "fire": 500, "defuse_kit": 400}
-PRICES = {key: w.price for key,w in WEAPONS.items() if w.price} | GEAR
+# Fire is the T Molotov (400) or the CT incendiary grenade (500).
+SIDE_GEAR = ({"fire": 400}, {"fire": 500})
+SIDE_PRICES = tuple({key: w.prices[side] for key,w in WEAPONS.items() if w.price} | GEAR | SIDE_GEAR[side]
+                    for side in (0, 1))
+# Older scripts read PRICES; it holds the dearer side's price so a plan never overspends.
+PRICES = {key: max(SIDE_PRICES[0][key], SIDE_PRICES[1][key]) for key in SIDE_PRICES[0]}
+
+
+def price(side, item):
+    return SIDE_PRICES[side][item]
+
+
+def magazine(gun, side):
+    return WEAPONS[gun].magazines[side]
 MAX_CASH = 16000
 GRENADE_LIMITS = {"flash": 2, "smoke": 1, "he": 1, "fire": 1}
 TOTAL_GRENADES = 4
@@ -88,18 +110,18 @@ def issue_ammo(unit):
     unit["secondary"] = "pistol"
     guns = [key for key in (unit["primary"], unit["secondary"]) if key]
     unit["gun"] = guns[0]
-    unit["ammo"] = {key: WEAPONS[key].magazine for key in guns}
-    unit["reserve"] = {key: 3*WEAPONS[key].magazine for key in guns}
+    unit["ammo"] = {key: magazine(key, unit["side"]) for key in guns}
+    unit["reserve"] = {key: WEAPONS[key].reserve_clips[unit["side"]]*magazine(key, unit["side"]) for key in guns}
 
 
 def item_price(unit, item):
     """CS2 vest + helmet costs 350 over a full vest and 650 to refill a worn helmet's vest."""
     if item == "helmet":
         if unit.get("helmet"):
-            return PRICES["armor"]
+            return price(unit["side"], "armor")
         if unit["armor"] >= 100:
-            return PRICES["helmet"] - PRICES["armor"]
-    return PRICES[item]
+            return price(unit["side"], "helmet") - price(unit["side"], "armor")
+    return price(unit["side"], item)
 
 
 def purchase(unit, items, receipt=None, *, primary_locked=False):
@@ -139,7 +161,7 @@ def purchase(unit, items, receipt=None, *, primary_locked=False):
                 continue
             else:
                 unit[item] = 100 if item == "armor" else True
-            unit["cash"] -= PRICES[item]
+            unit["cash"] -= item_price(unit, item)
             bought = True
         if receipt is not None:
             receipt.append([item, reason])

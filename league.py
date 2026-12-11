@@ -14,7 +14,7 @@ from bodies import EYE, HEIGHT, RADIUS, WIDTH, box_entry
 from locomotion import GroundGame, RUN_SPEED, STEP_MS, WALK_RATIO
 from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
                   KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
-from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, WEAPONS, HIT_LOCATIONS, bullet_damage, issue_ammo,
+from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRICES, WEAPONS, magazine, HIT_LOCATIONS, bullet_damage, issue_ammo,
                      new_half, purchase, wallet)
 from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
                        exposure_percent, smoke_blocks, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
@@ -240,7 +240,10 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc10-bullets-helmet", prices=PRICES,mid_doors=MID_DOORS,
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc11-prices-magazines", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+                    magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
+                    reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
+                                  for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
                     shop=dict(grenade_limits=GRENADE_LIMITS.copy(), total_grenades=TOTAL_GRENADES,
                               ordered_items=True, transferable=sorted(TRANSFERABLE)),
                     aim_turn_deg_per_tick=TURN_SPEED,
@@ -704,7 +707,7 @@ class LeagueGame(GroundGame, Game):
                 self.start_throw(u,op,args)
             elif op == "reload" and not u["reload_at"] and gun_ready_at(u) <= self.turn:
                 gun = u["gun"]
-                if u["ammo"][gun] < WEAPONS[gun].magazine and u["reserve"][gun]:
+                if u["ammo"][gun] < magazine(gun,u["side"]) and u["reserve"][gun]:
                     u["reload_at"] = u["ready"] = self.turn+6
             elif op == "switch" and u["primary"] and not u["reload_at"] and gun_ready_at(u) <= self.turn:
                 u["scoped"] = False
@@ -1039,7 +1042,7 @@ class LeagueGame(GroundGame, Game):
         for u in self.units:
             if u["hp"] and u["reload_at"] == self.turn:
                 gun = u["gun"]
-                count = min(u["reserve"][gun], WEAPONS[gun].magazine-u["ammo"][gun])
+                count = min(u["reserve"][gun], magazine(gun,u["side"])-u["ammo"][gun])
                 u["ammo"][gun] += count
                 u["reserve"][gun] -= count
                 u["reload_at"] = 0
