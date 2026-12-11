@@ -12,7 +12,7 @@ using CounterStrikeSharp.API.Modules.Entities.Constants;
 
 public partial class DustReplay : BasePlugin
 {
-    public override string ModuleName => "Dust League Sim SourceTV";
+    public override string ModuleName => "Dust2Sim SourceTV";
     public override string ModuleVersion => "1.0.0";
     private CBaseEntity script;
     private int ticks;

@@ -2,7 +2,7 @@
 
 | 看到的值 | 含义 |
 | --- | --- |
-| `Dust League Sim 1.0.0`、Git 标签 `v1.0.0` | 首次公开发行的裁判与原生 DEM 工具版本。见 [release.json](../release.json)。 |
+| `Dust2Sim 1.0.0`、Git 标签 `v1.0.0` | 首次公开发行的裁判与原生 DEM 工具版本。见 [release.json](../release.json)。 |
 | `rules_version: 21`、`rules_revision: "21-rc7-team-buy"` | 本版裁判写入每局回放头的原始标识。识别旧比赛优先看完整的 revision。 |
 | `Dust2Sim-v21-rc7-team-buy.zip` | 比赛原先使用的内部发布包。SHA-256 见 release.json。1.0.0 沿用它的移动、掩体、经济、队内发枪与胜负结算。 |
 | `2000950`、`2000952` | 地图输入所属的 CS2 build 和本版实测的录制专服 build。 |
