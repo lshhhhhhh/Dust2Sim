@@ -20,10 +20,24 @@ from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, SITES, SMOK
 
 
 FLASH_TICKS = ticks(1.625)
-FLASH_FULL_SECONDS = 1.88
-FLASH_EFFECT_SECONDS = 5.3
-FLASH_RANGE = 145
-EFFECT_RADIUS = 90
+# Flashbang, measured on a CS2 2000952 server and client, 2026-12-11.
+# Effect length falls linearly with distance (CS2 units) and is scaled by the
+# angle between the view and the burst. The screen stays fully white for the
+# effect length minus FLASH_FADE_SECONDS, then fades.
+FLASH_BASE_SECONDS = 5.36
+FLASH_SECONDS_PER_UNIT = 0.00178
+FLASH_FADE_SECONDS = 3.25
+FLASH_ANGLE_BANDS = ((53, 1.), (72, .7), (101, .4), (180, .2))
+FLASH_FULL_SECONDS = FLASH_BASE_SECONDS - FLASH_FADE_SECONDS   # nearest possible full white
+FLASH_EFFECT_SECONDS = FLASH_BASE_SECONDS
+FLASH_RANGE = 1100 / 4.4          # standing full throw bursts in the air at about 1,100 units
+EFFECT_RADIUS = FLASH_BASE_SECONDS / FLASH_SECONDS_PER_UNIT / 4.4
+
+
+def flash_seconds(distance, angle):
+    """Effect length for a burst at a radar distance seen at an angle in degrees."""
+    strength = next(k for limit, k in FLASH_ANGLE_BANDS if angle <= limit)
+    return max(0., (FLASH_BASE_SECONDS - FLASH_SECONDS_PER_UNIT * distance * 4.4) * strength)
 TURN_SPEED = 60
 HE_TICKS = ticks(1.625)
 FIRE_TRAVEL_TICKS = ticks(1.171875)
@@ -224,7 +238,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc8-he-economy", prices=PRICES,mid_doors=MID_DOORS,
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc9-flash", prices=PRICES,mid_doors=MID_DOORS,
                     shop=dict(grenade_limits=GRENADE_LIMITS.copy(), total_grenades=TOTAL_GRENADES,
                               ordered_items=True, transferable=sorted(TRANSFERABLE)),
                     aim_turn_deg_per_tick=TURN_SPEED,
@@ -1029,12 +1043,15 @@ class LeagueGame(GroundGame, Game):
                     continue
                 if not self.visible(u["pos"],node):
                     continue
-                angle = self.angle_to(u,node)
-                strength = 1. if angle <= 45 else .4 if angle <= 110 else 0.
-                full = ticks(FLASH_FULL_SECONDS * strength)
-                if full:
+                effect = flash_seconds(math.dist(XYZ[u["pos"]],XYZ[node]), self.angle_to(u,node))
+                if not effect:
+                    continue
+                full = ticks(max(0., effect - FLASH_FADE_SECONDS))
+                fade_until = self.turn + ticks(effect)
+                if fade_until > u["flash_fade_until"]:
+                    # A stronger flash restarts the fade from its own full-white end.
                     u["blind_until"] = max(u["blind_until"], self.turn+full)
-                    u["flash_fade_until"] = max(u["flash_fade_until"], self.turn+ticks(FLASH_EFFECT_SECONDS*strength))
+                    u["flash_fade_until"] = fade_until
                 affected[u["id"]] = full
             notice = {uid:self.turn-t for uid,t in f["first_seen"].items()}
             self.flash_events.append(dict(owner=f["owner"], node=node, notice=notice, affected=affected,
