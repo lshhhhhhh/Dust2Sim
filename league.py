@@ -34,7 +34,22 @@ TRAVEL_TICKS = {"he": HE_TICKS, "fire": FIRE_TRAVEL_TICKS, "smoke": SMOKE_TRAVEL
 AREA_RANGE = 200
 SMOKE_RANGE = 900
 REACH_BY_KIND = {"flash": FLASH_RANGE, "he": AREA_RANGE, "fire": AREA_RANGE, "smoke": SMOKE_RANGE}
-HE_RADIUS = 46
+# Measured on a CS2 2000952 dedicated server, 2026-12-11.
+# Health loss of an unarmored enemy by distance from the burst to the body centre, CS2 units.
+DEFUSED = "守方解除装置"
+HE_CURVE = ((0,98),(16,96),(48,89),(80,76),(120,57),(160,37),(200,19),(250,8),(300,3),(340,1),(350,0))
+HE_RADIUS = 350 / 4.4
+HE_ARMOR_SHARE = .4      # part of HE damage an armored body takes on armor
+BODY_CENTRE = 36 / 4.4
+
+
+def he_damage(distance):
+    """Unarmored HE health loss at a distance in radar units."""
+    d = distance * 4.4
+    for (a,va),(b,vb) in zip(HE_CURVE,HE_CURVE[1:]):
+        if d <= b:
+            return round(va+(vb-va)*(d-a)/(b-a))
+    return 0
 FIRE_RADIUS = 28
 SMOKE_EXTINGUISH_RADIUS = 24
 THROW_WINDUP = 6
@@ -209,7 +224,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc7-team-buy", prices=PRICES,mid_doors=MID_DOORS,
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc8-he-economy", prices=PRICES,mid_doors=MID_DOORS,
                     shop=dict(grenade_limits=GRENADE_LIMITS.copy(), total_grenades=TOTAL_GRENADES,
                               ordered_items=True, transferable=sorted(TRANSFERABLE)),
                     aim_turn_deg_per_tick=TURN_SPEED,
@@ -342,8 +357,11 @@ class LeagueGame(GroundGame, Game):
                 affected={}
                 for u in self.units:
                     if u["hp"] and self.affected_at(n,u,HE_RADIUS):
-                        raw=round(55-35*math.dist(XYZ[n],self.coordinate(u))/HE_RADIUS)
+                        x,y,z=self.coordinate(u)
+                        raw=he_damage(math.dist(XYZ[n],(x,y,z+BODY_CENTRE)))
                         amount=self.scaled_damage(owner,u,raw,FRIENDLY_HE_SCALE)
+                        if amount <= 0:
+                            continue  # the measured curve reaches 0 at the edge
                         damage[u["id"]][owner,"he"]+=amount
                         affected[u["id"]]=amount
                 event["affected"]=affected
@@ -474,6 +492,7 @@ class LeagueGame(GroundGame, Game):
 
     def plant(self, unit, site):
         super().plant(unit,site)
+        unit["cash"] = min(MAX_CASH,unit["cash"]+300)  # cash_player_bomb_planted
         self.c4_carrier = None
         self.events.append(f"{unit['id']} 号在 {site} 点安放 C4")
 
@@ -922,8 +941,9 @@ class LeagueGame(GroundGame, Game):
             chance *= max(0., (self.turn-u["blind_until"]) / (u["flash_fade_until"]-u["blind_until"]))
         return chance
 
-    def armored_damage(self, unit, amount):
-        absorbed = min(unit["armor"], amount//4)
+    def armored_damage(self, unit, amount, he=0):
+        # Bullets: a quarter on armor. HE: HE_ARMOR_SHARE of its part, as measured in CS2.
+        absorbed = min(unit["armor"], (amount-he)//4 + round(he*HE_ARMOR_SHARE))
         unit["armor"] -= absorbed
         super().take_damage(unit,amount-absorbed)
 
@@ -942,7 +962,7 @@ class LeagueGame(GroundGame, Game):
     def apply_combat_damage(self, victim, sources):
         total = sum(sources.values())
         before = victim["hp"]
-        self.armored_damage(victim,total)
+        self.armored_damage(victim,total,sum(v for (_,kind),v in sources.items() if kind=="he"))
         lost = before-victim["hp"]
         credit = max(sources,key=lambda key:(sources[key],-key[0]))
         if not victim["hp"]:
@@ -1030,16 +1050,24 @@ class LeagueGame(GroundGame, Game):
                     f["first_seen"].setdefault(u["id"],self.turn)
 
     def finish(self, side, reason):
+        # The defuser is the CT whose use bar just completed (Game.step resets it after finish).
+        defuser = next((u for u in self.units if side == 1 and u["side"] == 1 and u["hp"]
+                        and u["progress"] and u["progress"] == u.get("use_ticks")), None)
         super().finish(side, reason)
-        self.losses[side] = 0
+        # CS2: a win removes two from the loss count (after capping it at five); a loss adds one.
+        # Checked against CS2 pro demos: three losses, three wins, then a loss pays 1,400.
+        self.losses[side] = max(0, min(self.losses[side], 5)-2)
         self.losses[1-side] += 1
         loss_award = min(3400,1400+500*(self.losses[1-side]-1))
+        objective = reason == C4_DETONATED or reason == DEFUSED
         for u in self.units:
             if reason == ROUND_TIME_EXPIRED and u["side"] == 0 and u["hp"] > 0:
                 continue
-            award = 3250 if u["side"] == side else loss_award
+            award = (3500 if objective else 3250) if u["side"] == side else loss_award
             if self.site and side == 1 and u["side"] == 0:
-                award += 800
+                award += 600
+            if u is defuser:
+                award += 300
             u["cash"] = min(MAX_CASH,u["cash"]+award)
 
     def result(self):

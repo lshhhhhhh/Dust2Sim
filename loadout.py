@@ -31,7 +31,8 @@ TOTAL_GRENADES = 4
 
 
 def new_half(cash=800):
-    return {"losses": 0, "players": [
+    # CS2 mp_starting_losses 1, so a half's first loss pays 1,900.
+    return {"losses": 1, "players": [
         {"cash": cash, "primary": None, "secondary": "pistol", "armor": 0,
          "flash": 0, "smoke": False, "he": False, "fire": False, "defuse_kit": False} for _ in range(5)]}
 
