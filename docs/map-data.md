@@ -5,7 +5,7 @@
 ## 已有兼容的 Dust2Sim 参赛包
 
 ```powershell
-.venv\Scripts\python tools/import_map.py "路径\Dust2Sim-v21-rc7-team-buy.zip"
+.venv\Scripts\python tools/import_map.py "路径\参赛包.zip"
 ```
 
 导入器只读取清单列出的地图文件，逐项检查 SHA-256，全部通过后一次性安装。它不会执行包里的选手或教练代码。[11 项文件清单](../tools/map-files.json)

@@ -1,0 +1,58 @@
+# Dust2Sim
+
+[简体中文](README.md) | **English**
+
+Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Python, pit two teams against each other on Dust II, and save the shots, grenades, economy and team radio to a JSON replay. You can then pick a round and record it as a SourceTV demo (`.dem`) to watch in Counter-Strike 2.
+
+Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
+
+## Run your first round
+
+From the repository root, use Windows PowerShell and 64-bit Python 3.12.
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python dust2sim.py --version
+```
+
+Prepare the map once. If you already have a compatible Dust2Sim kit, run `.venv\Scripts\python tools/import_map.py "path\to\kit.zip"`. To build it yourself, collect `de_dust2.nav`, `de_dust2.mesh` and `map_data.json` from the pinned AWPy release in an `input/` directory. Export `baked_bomb_damage.vdata_c` from your local Dust II VPK to `input/baked_bomb_damage.vdata` as text KV3. With the local server prepared as described below, install `tools/requirements-map.txt` and run `.venv\Scripts\python tools/build_map.py input input/baked_bomb_damage.vdata`. The resulting `dust2/` directory can be reused offline. [AWPy map data](https://github.com/pnxenopoulos/awpy-data/releases/tag/2000950) · [Source 2 Viewer](https://valveresourceformat.github.io/) · [Map setup guide in Chinese](docs/map-data.md)
+
+```powershell
+.venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
+```
+
+This plays one round with the starter script in all ten slots and writes `out/match.json`. Omit `--rounds` to play a full regulation match.
+
+## Bring your own player
+
+Copy the [starter player](seat_starter.py) and edit `decide(obs, memory)`. For example, during the buy phase a captain can return `{"action": ["buy", "armor"], "say": "ATTACK A"}` to buy armor and call an A attack. Teammates receive the message on the next tick. Each player can use `memory` to remember the call for the rest of the round. It resets at the start of the next round. [Actions and observation fields in Chinese](docs/protocol.md)
+
+Pass ten script paths after `--lineup` on the `scrim` command. The first five slots start on T and the last five on CT. Add `--strict` to give each slot its own process and enforce response deadlines. Both modes execute the submitted Python code, so run third-party scripts in a controlled environment.
+
+## Watch a round in CS2
+
+The recorder uses a local Windows CS2 server. The tested setup uses server build 2000952 and the Visual Studio Roslyn C# compiler. Put the Metamod:Source, CounterStrikeSharp and BotController ZIPs listed in the setup guide into one directory. Prepare the server once, then select a round from the JSON replay. [Plugin versions and setup guide in Chinese](docs/native-replay.md)
+
+```powershell
+.venv\Scripts\python native/restore_renderer.py "path\to\CS2\game" "path\to\plugin-zips"
+.venv\Scripts\python native/record_demo.py out/match.json out/round01.dem --round 1
+```
+
+Open the console in a matching CS2 client and enter `playdemo "path/to/round01.dem"`. The accompanying `.recording.json` lists the server build, discrepancies between native and simulated hits, and corrections to jumps and positions. [Recorder](native/record_demo.py) · [Server plugin](native/DustReplay.cs) · [Replay script](native/replay.js)
+
+## Run the tests
+
+```powershell
+.venv\Scripts\python -m unittest discover -s tests
+.venv\Scripts\python -m unittest discover -s native
+node --test native/test_replay_motion.mjs native/test_replay_shots.mjs
+```
+
+The first command requires the local map data. The other two can run without it.
+
+## License and credits
+
+Original project code is available under the [MIT License](LICENSE). The ten-process scheduler is derived from meow-ai-arena. [Upstream source](https://github.com/chen-006/meow-ai-arena/blob/988f5b8718d7d1a9e56e7b54417e04721f5acdac/arena/core.py) · [Upstream license](upstream/LICENSE)
+
+CS2 assets belong to their respective rights holders. Awpy, Metamod, CounterStrikeSharp and BotController are installed separately and retain their upstream licenses.

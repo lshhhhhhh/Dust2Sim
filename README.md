@@ -1,8 +1,10 @@
 # Dust2Sim
 
-Dust2Sim 是 AI CS Major 使用的 5v5 脚本对抗裁判。每个选手每 200 ms 收到一次局内观察，返回一个动作和一条可选的队内通信。裁判逐拍保存位置、道具、经济和逐发命中记录。配套录制器把一局比赛交给本地 CS2 专服重演，使用 SourceTV 生成可在游戏中播放的 `.dem`。
+**简体中文** | [English](README.en.md)
 
-**当前公开版本为 1.0.0**，对应旧名 `Dust2Sim-v21-rc7-team-buy`。赛制为 MR12 常规时间，双方各有五个席位，第 12 局后换边。仓库附带一份可独立运行的基础选手脚本。版本和历史回放字段的对应关系见 [版本说明](docs/versions.md)。
+Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写一名选手，让两支队伍在 Dust II 上交手，把逐发命中、投掷物、经济和队内通信保存为 JSON，再把其中一局录成能在 CS2 里观看的 SourceTV 录像（`.dem`）。
+
+每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
 
 ## 跑第一局
 
@@ -14,23 +16,29 @@ py -3.12 -m venv .venv
 .venv\Scripts\python dust2sim.py --version
 ```
 
-先按 [地图数据说明](docs/map-data.md) 导入本地参赛包中的地图，或从本机可用的游戏数据构建。准备好的 `dust2/` 可以离线重复使用。
+首次运行需要准备本地地图。可以从 AWPy 的导航和几何数据及本机 CS2 游戏文件构建，也可以从已有的兼容参赛包导入。生成的 `dust2/` 可以离线重复使用。[地图准备步骤](docs/map-data.md)
 
 ```powershell
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```
 
-默认十个席位都使用 `seat_starter.py`。用 `--lineup` 依次传入十个 Python 文件路径即可替换选手，前五席先攻，后五席先守。省略 `--rounds` 会打完整场常规时间。`--strict` 给十席各开一个计时进程。两种模式都会执行选手提交的 Python 代码，请在受控环境运行第三方脚本。[选手动作与观察字段](docs/protocol.md)
+这条命令让十个席位都使用内置选手，打一局并写出 `out/match.json`。省略 `--rounds` 即可打完整场常规赛。
+
+## 接入自己的选手
+
+复制 [示例选手](seat_starter.py)，修改 `decide(obs, memory)`。例如，购买阶段的队长可以返回 `{"action": ["buy", "armor"], "say": "ATTACK A"}`，在买甲的同时告诉队友进攻 A。队友在下一拍收到消息。`memory` 可以记住本小局的战术，下一小局开始时清空。[选手动作与观察字段](docs/protocol.md)
+
+在 `scrim` 命令后加上 `--lineup` 及十个脚本路径。前五席先攻，后五席先守。可加 `--strict` 为每席单独计时、运行独立进程。两种模式都会执行脚本中的 Python 代码，请在受控环境运行第三方脚本。
 
 ## 写出游戏 DEM
 
-按 [原生录制说明](docs/native-replay.md) 准备一次本地专服，然后运行：
+按[原生录制说明](docs/native-replay.md)准备一次本地专服，然后从 JSON 回放中选一局录制。
 
 ```powershell
 .venv\Scripts\python native/record_demo.py out/match.json out/round01.dem --round 1
 ```
 
-产物包括游戏原生 DEM 和同名的 `.recording.json`。后者记录 CS2 build、原生接触核对结果、跳跃与位置修正等信息。可直接从这里开始读代码：[裁判入口](dust2sim.py) · [原生录制入口](native/record_demo.py) · [服务器插件](native/DustReplay.cs) · [逐帧重演脚本](native/replay.js)。
+在匹配版本的 CS2 客户端控制台执行 `playdemo "DEM 文件路径"` 即可观看。随附的 `.recording.json` 记录专服版本、原生命中与裁判判定的差异，以及跳跃和位置修正。实现见[录制入口](native/record_demo.py)、[服务器插件](native/DustReplay.cs)和[逐帧重演脚本](native/replay.js)。
 
 ## 验证
 
