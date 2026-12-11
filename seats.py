@@ -140,3 +140,8 @@ class SeatGame(LeagueGame):
     def frame(self):
         return dict(super().frame(),radio=list(self.transmissions),
                     distracted=[u["distracted_until"] for u in self.units])
+
+
+# Per-shot hit probability fitted on CS2 professional shots (pro_aim.py).
+from pro_aim import with_pro_aim  # noqa: E402
+SeatGame = with_pro_aim(SeatGame)
