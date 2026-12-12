@@ -7,8 +7,8 @@ crosshair yaw error 31.25 ms before the shot, whether the shot continues a burst
 and for some guns the error 203 ms before and whether the angle was held/tracked.
 
 The model replaces the hit chance of a shot at a visible enemy. Steadiness,
-radio distraction and flash recovery still scale it. Shots at heard positions
-and an unscoped AWP keep the previous rule.
+radio distraction and flash recovery still scale it. All visible-enemy AWP shots use the fitted AWP model.
+Hearing-only estimates retain their conservative cap.
 """
 from collections import deque
 import json
@@ -84,8 +84,6 @@ def with_pro_aim(base):
             return super().fire_window(targets, begin, end)
 
         def model_name(self, u):
-            if u["gun"] == "awp" and not u.get("scoped", False):
-                return "AWP unscoped"
             return WEAPONS[u["gun"]].names[u["side"]]
 
         def shot_angles(self, u, v, kind):

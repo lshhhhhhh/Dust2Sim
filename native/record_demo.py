@@ -455,7 +455,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
             clip[index]["fire"] = fire[::-1]
             clip[index]["health"] = [[native_tick(offset),victim,shooter,hp]
                                      for offset,victim,shooter,hp in frame["shot_health"]]
-    scope_track(frames,clip)
+    scope_track(frames,clip,r["header"])
     return clip,cast,names
 
 

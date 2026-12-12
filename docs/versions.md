@@ -2,6 +2,7 @@
 
 | 看到的值 | 含义 |
 | --- | --- |
+| `Dust2Sim 1.1.3`、Git 标签 `v1.1.3`、`rules_revision: "1.1.3"` | 移除手动开镜指令、开镜限速和旧版 AWP 架点额外加成。目视对手使用现有的职业 AWP 模型。DEM 按录像时间线控制原生开关镜。 |
 | `Dust2Sim 1.1.2`、Git 标签 `v1.1.2` | 回放新增逐拍及逐发开镜记录，修复原生观战开镜和部分跳跃轨迹，增加带核对报告的预览。比赛判定不变，沿用 `rules_revision: "1.1.1"`。 |
 | `Dust2Sim 1.1.1`、Git 标签 `v1.1.1`、`rules_revision: "1.1.1"` | B 窗支持双向通行，新增入口 `window` 和 25 毫秒移动轨迹。回放沿用 `rules_version: 21` 的结构，具体版本见 `rules_revision`。 |
 | `Dust2Sim 1.0.0`、Git 标签 `v1.0.0` | 首次公开发行的裁判与原生 DEM 工具版本。见 [release.json](../release.json)。 |

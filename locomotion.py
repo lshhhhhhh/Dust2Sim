@@ -293,7 +293,7 @@ class GroundGame:
         self.relative_moves={}
         self.gaze_nodes=[None]*len(self.units)
         for u in self.units:
-            u.update(scoped=False,speed_ups=0.)
+            u["speed_ups"] = 0.
 
     def sample_motion(self,offset):
         if self.window is None:
@@ -350,7 +350,7 @@ class GroundGame:
                 self.coords[i]=tuple(XYZ[u["pos"]])
                 self.slide_velocity.pop(i,None)
                 self.contact_chords.pop(i,None)
-            maximum[i]=100 if u["scoped"] and u["gun"]=="awp" else RUN_SPEED[u["gun"]][u["side"]]
+            maximum[i]=RUN_SPEED[u["gun"]][u["side"]]
         last_blocked=self.blocked
         self.blocked=set()
         for i in tuple(self.ground_detours):

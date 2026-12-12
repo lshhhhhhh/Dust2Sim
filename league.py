@@ -82,8 +82,6 @@ FRIENDLY_HE_SCALE = .85
 FRIENDLY_FIRE_SCALE = .4
 AREA_NAMES = {"he":"手雷","fire":"燃烧弹","smoke":"烟雾弹"}
 BRAKING_PER_TICK = 0.6  # Fraction of full movement speed recovered per 200 ms.
-AWP_HOLD_ANGLE = 10  # Small manual correction around the previously held 3D sightline.
-AWP_HOLD_COS = math.cos(math.radians(AWP_HOLD_ANGLE))
 
 
 def bearing(source, target):
@@ -94,14 +92,6 @@ def bearing(source, target):
 
 def delta_angle(target, current):
     return (target-current+180) % 360-180
-
-
-@lru_cache(maxsize=8192)
-def within_awp_hold(origin, aim, target):
-    line = tuple(b-a for a,b in zip(XYZ[origin],XYZ[aim]))
-    shot = tuple(b-a for a,b in zip(XYZ[origin],XYZ[target]))
-    lengths = math.hypot(*line)*math.hypot(*shot)
-    return lengths > 0 and sum(a*b for a,b in zip(line,shot)) >= lengths*AWP_HOLD_COS
 
 
 @lru_cache(maxsize=4096)
@@ -223,12 +213,10 @@ class LeagueGame(GroundGame, Game):
         self.shop_trades = []
         self.shop_primary = set()
         self.angle_watches = {}
-        self.awp_holds = {}  # Previous settled hold, also used by the next seat observation.
         self.next_shot_ms = [0] * len(self.units)
         self.start_yaw = [0.] * len(self.units)
         self.moving_preaim = {}
         self.shot_offsets_ms = []
-        self.shot_scoped = []
         self.shot_hitgroups = []
         self.shot_health = []
         self.dropped_kits = Counter()
@@ -241,20 +229,19 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.1", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.3", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
                     shop=dict(grenade_limits=GRENADE_LIMITS.copy(), total_grenades=TOTAL_GRENADES,
                               ordered_items=True, transferable=sorted(TRANSFERABLE)),
                     aim_turn_deg_per_tick=TURN_SPEED,
-                    awp_hold_angle=AWP_HOLD_ANGLE,
                     fire_cycle_ms={k:w.cycle_ms for k,w in WEAPONS.items()},
                     timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,
                                 defuse_ticks=DEFUSE_TICKS, kit_defuse_ticks=KIT_DEFUSE_TICKS),
                     hearing=dict(defuse_radius=FOOTSTEP_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS),
                     movement=dict(lateral=dict(units="CS2",directions=16,sample_spacing=lateral.SPACING,
-                                               max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), scoped_awp_ups=100, physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
+                                               max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
                                   contact_response="sweep_slide",body_width=WIDTH,body_height=HEIGHT,objective_reach=STEP,
                                   jump_routes=[list(route) for route in JUMP_ROUTES],
                                   sampled_edges=NAV["sampled_edges"]),
@@ -275,8 +262,6 @@ class LeagueGame(GroundGame, Game):
     def valid_action(self, op, args):
         if op in ("move","walk") and args and isinstance(args[0],str):
             return lateral.valid(args)
-        if op == "scope":
-            return len(args)==1 and type(args[0]) is bool
         if op in ("give", "buy_for"):
             return len(args) == 2 and type(args[0]) is int and isinstance(args[1], str)
         if op == "buy":
@@ -447,11 +432,6 @@ class LeagueGame(GroundGame, Game):
 
     def after_movement(self, orders):
         self.resolve_area_items()
-        # A stationary, aligned hold has now lasted a whole decision window.
-        # Also credit a first contact that only entered the line on this boundary.
-        self.awp_holds = {uid:node for uid,(_,node) in self.angle_watches.items()
-                          if self.units[uid]["gun"] == "awp" and self.units[uid]["hp"]
-                          and self.perceives(self.units[uid],node)}
         # Movement is committed at the decision boundary. A new contact here
         # gets one reaction at the boundary, never a retroactive 200 ms burst.
         self.fire_window(self.reactive_targets(), TICK_MS, TICK_MS+1)
@@ -615,7 +595,6 @@ class LeagueGame(GroundGame, Game):
         self.aim_nodes = [None]*len(self.units)
         self.moving_preaim.clear()
         self.shot_offsets_ms = []
-        self.shot_scoped = []
         self.shot_hitgroups = []
         self.shot_floor = []
         self.shot_points = []
@@ -645,10 +624,6 @@ class LeagueGame(GroundGame, Game):
             if op in ("use","drop_c4") and self.turn < u["hands_after_throw"]:
                 orders[uid] = ["wait"]
                 op, args = "wait", []
-            if uid in self.awp_holds and op != "shoot" and (op != "hold" or args[0] != self.awp_holds[uid]):
-                del self.awp_holds[uid]
-            if op == "scope":
-                u["scoped"] = bool(args[0]) and u["gun"] == "awp"
             heading = u["yaw"]
             relative = op in ("move","walk") and args and isinstance(args[0],str)
             if relative:
@@ -713,7 +688,6 @@ class LeagueGame(GroundGame, Game):
                 if u["ammo"][gun] < magazine(gun,u["side"]) and u["reserve"][gun]:
                     u["reload_at"] = u["ready"] = self.turn+6
             elif op == "switch" and u["primary"] and not u["reload_at"] and gun_ready_at(u) <= self.turn:
-                u["scoped"] = False
                 u["gun"] = u["secondary"] if u["gun"] == u["primary"] else u["primary"]
                 u["ready"] = self.turn+1
             if self.aim_nodes[uid] is not None or op in ("look","move","walk","strafe","shoot"):
@@ -903,13 +877,11 @@ class LeagueGame(GroundGame, Game):
             return
         first=line[0] if line else None
         hit=bool(first) and self.rng.random()<self.body_chance(u,first,steadiness,ignore_smoke=sound_node is not None)
-        self.awp_holds.pop(uid,None)
         u["ammo"][gun]-=1
         point=self.coords[first["id"]] if first else XYZ[sound_node]
         self.shot_floor.append(point[2])
         self.shot_points.append(self.player_points(u,v)[0] if sound_node is None else cover.eye(XYZ[sound_node]))
         self.shots.append([uid,first["id"] if first else v["id"],self.coords[uid][:2],point[:2],hit])
-        self.shot_scoped.append(gun == "awp" and u["scoped"])
         self.shot_hitgroups.append(None)
         if not hit:
             return True
@@ -959,15 +931,6 @@ class LeagueGame(GroundGame, Game):
         stability = u["steadiness"] if steadiness is None else steadiness
         chance *= stability / 100
         chance *= (0.55+0.45*exposed/100)*(1-0.18*speed)
-        held = self.awp_holds.get(u["id"])
-        if (held is not None and u["gun"]=="awp" and stability==100 and u["speed"]==0
-                and distance>65**2 and within_awp_hold(u["pos"],held,node)
-                and self.perceives(u,node) and self.visible(u["pos"],held)):
-            # A small correction from a prepared sightline is easier than acquiring a new target.
-            # The league calibrates this separately from stationary weapon accuracy.
-            prepared = .99 - .02*(1-exposed/100) - .01*speed
-            weight = min(1.,(math.sqrt(distance)-65)/(170-65))
-            chance += weight*max(0.,prepared-chance)
         if u.get("distracted_until", 0) > self.turn:
             chance *= .8
         if u["flash_fade_until"] > self.turn:
@@ -1121,8 +1084,7 @@ class LeagueGame(GroundGame, Game):
                                           for i,u in enumerate(self.units)], c4=self.c4_frame(), kit=[
             [u["cash"],u["gun"],u["ammo"][u["gun"]],u["armor"],u["flash"],u["blind_until"],
              round(u["yaw"]),u["smoke"],u["he"],u["fire"],u["defuse_kit"]] for u in self.units],
-            scoped=[u["id"] for u in self.units if u["hp"] and u["gun"]=="awp" and u["scoped"]],
-            shot_offsets_ms=self.shot_offsets_ms, shot_scoped=self.shot_scoped,
+            shot_offsets_ms=self.shot_offsets_ms,
             shot_hitgroups=(self.shot_hitgroups+[None]*len(self.shots))[:len(self.shots)],shot_health=self.shot_health,
             footsteps=list(self.footstep_nodes),walking=sorted(self.walking),friendly_fire=self.friendly_fire,
             blocked=sorted(self.blocked),penetrations=self.penetrations,

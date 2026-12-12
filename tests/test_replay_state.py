@@ -3,6 +3,9 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
+
+from pro_aim import MODELS
 
 from league import bearing
 from loadout import new_half
@@ -30,33 +33,39 @@ def plan(game, frames):
 
 
 class ReplayStateTests(unittest.TestCase):
-    def test_scope_at_trigger_matches_observation_and_recording(self):
-        for enabled in (False, True):
-            with self.subTest(scoped=enabled):
-                game = game_with_awp()
-                for seat, node in ((7, 3498), (3, 1217)):
-                    game.units[seat]["pos"] = node
-                    game.rails[seat] = Rail(node, node, 0., 0.)
-                    game.coords[seat] = tuple(XYZ[node])
-                game.units[7]["yaw"] = bearing(3498, 1217)
-                frames = [game.frame()]
-                action = game.decode(7, json.dumps(dict(action=["scope", enabled])))
-                frames.append(game.step({7: action}))
-                self.assertEqual(game.observe(7)["me"]["scoped"], enabled)
-                frames.append(game.step({7: dict(action=["shoot", 3])}))
-                self.assertEqual(frames[-1]["shot_scoped"], [enabled])
-                self.assertEqual(frames[1]["shot_scoped"], [])
-                clip = plan(game, frames)
-                self.assertEqual(clip[0]["scopeCommands"], [[0, 7, True]] if enabled else [])
-                self.assertEqual(clip[0]["scopeShots"], [[13, 7, enabled]])
-
-    def test_hold_does_not_zoom_and_switch_clears_scope(self):
+    def test_scope_is_absent_from_the_gameplay_protocol(self):
         game = game_with_awp()
+        self.assertFalse(game.valid_action("scope", [True]))
+        self.assertNotIn("scoped", game.observe(7)["me"])
+        self.assertNotIn("scoped_awp_ups", game.header()["movement"])
+        self.assertNotIn("awp_hold_angle", game.header())
+        self.assertEqual(game.header()["rules_revision"], "1.1.3")
+        for action in (["hold", 3498], ["move", 3498], ["switch"]):
+            frame = game.step({7: dict(action=action)})
+            self.assertNotIn("scoped", frame)
+            self.assertNotIn("shot_scoped", frame)
+
+    def test_visible_awp_uses_fitted_model_without_a_scope_action(self):
+        game = game_with_awp()
+        for seat, node in ((7, 3498), (3, 1217)):
+            game.units[seat]["pos"] = node
+            game.rails[seat] = Rail(node, node, 0., 0.)
+            game.coords[seat] = tuple(XYZ[node])
+        game.units[7]["yaw"] = bearing(3498, 1217)
         frames = [game.frame()]
-        for action in (["hold", 3498], ["scope", True], ["hold", 3498], ["switch"]):
-            frames.append(game.step({7: dict(action=action)}))
-        self.assertEqual([f["scoped"] for f in frames], [[], [], [7], [7], []])
-        self.assertEqual(plan(game, frames)[0]["scopeCommands"], [[13, 7, True], [38, 7, False]])
+        u, v = game.units[7], game.units[3]
+        with patch("pro_aim.probability", return_value=.37) as probability:
+            self.assertAlmostEqual(game.hit_chance(u, v), .37)
+            self.assertIs(probability.call_args.args[0], MODELS["AWP"])
+            probability.reset_mock()
+            frames.append(game.step({7: dict(action=["shoot", 3])}))
+            self.assertIs(probability.call_args.args[0], MODELS["AWP"])
+        self.assertEqual(len(frames[1]["shots"]), 1)
+        clip = plan(game, frames)
+        self.assertEqual(clip[0]["scopeSource"], "presentation")
+        self.assertEqual(clip[0]["scopeCommands"], [[-16, 7, True]])
+        self.assertEqual(clip[0]["scopeShots"], [[0, 7, True]])
+        self.assertEqual(clip[0]["fire"][0][:2], [0, 7])
 
     def test_takeoff_crossed_between_snapshots(self):
         game = game_with_awp()

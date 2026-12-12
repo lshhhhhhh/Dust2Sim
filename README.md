@@ -8,7 +8,7 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 ## 跑第一局
 
-下载[Dust2Sim 1.1.2 源码包](https://github.com/lshhhhhhh/Dust2Sim/archive/refs/tags/v1.1.2.zip)并解压，或克隆本仓库。在项目根目录打开 Windows PowerShell，使用 Python 3.12 x64 运行以下命令。训练 Bot 只需要 Python 和地图数据，录制 DEM 时才需要 CS2 专服。
+下载[Dust2Sim 1.1.3 源码包](https://github.com/lshhhhhhh/Dust2Sim/archive/refs/tags/v1.1.3.zip)并解压，或克隆本仓库。在项目根目录打开 Windows PowerShell，使用 Python 3.12 x64 运行以下命令。训练 Bot 只需要 Python 和地图数据，录制 DEM 时才需要 CS2 专服。
 
 ```powershell
 py -3.12 -m venv .venv
@@ -48,7 +48,9 @@ $lineup = @("player.py") * 5 + @("easy_bot.py") * 5
 
 在匹配版本的 CS2 客户端控制台执行 `playdemo "DEM 文件路径"` 即可观看。随附的 `.recording.json` 记录专服版本、原生命中与裁判判定的差异，以及跳跃和位置修正。实现见[录制入口](native/record_demo.py)、[服务器插件](native/DustReplay.cs)和[逐帧重演脚本](native/replay.js)。
 
-从 1.1.2 开始，DEM 会按 Bot 的开镜状态重演。脚本可以读取 `obs["me"]["scoped"]`，用 `["scope", True]` 和 `["scope", False]` 切换。`hold` 只负责预瞄。旧回放缺少开镜记录时，报告会标记为 `unknown`。如需在命中部位无法完全复现时保留检查用 DEM，可在录制命令末尾加 `--preview`。[如何核对差异](docs/native-replay.md#回放和核对)
+**1.1.3 将 AWP 开镜移到 DEM 录制阶段。** Bot 直接使用 `hold` 和 `shoot`。可见敌人的 AWP 命中率统一使用已有职业数据模型。录制器按移动、观察和逐发时间安排原生开关镜，画面不影响比赛。1.1.2 的显式开镜记录仍按原样重演。
+
+如需在命中部位无法完全复现时保留检查用 DEM，可在录制命令末尾加 `--preview`。[如何核对差异](docs/native-replay.md#回放和核对)
 
 ## 验证
 

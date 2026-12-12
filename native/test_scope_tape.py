@@ -58,6 +58,64 @@ class ScopeTrackTests(unittest.TestCase):
             self.assertIsNone(legacy["shots"][0]["matched"])
 
 
+class PresentationTests(unittest.TestCase):
+    def fixture(self, n=14):
+        frames = [dict(t=t, units=[[0, 0, 100, 0] for i in range(10)],
+                       aim=[[0, 0, None] for i in range(10)]) for t in range(n)]
+        clip = [dict(guns=["weapon_awp"]+["weapon_glock"]*9, fire=[]) for _ in frames]
+        return frames, clip
+
+    def test_close_shots_share_a_single_zoom_window(self):
+        frames, clip = self.fixture()
+        for k, tick in ((3, 41), (10, 134)):
+            clip[k]["fire"] = [[tick, 0, 3, "weapon_awp"]]
+        clip[0]["fire"] = [[8, 1, 8, "weapon_glock"]]
+        original = repr(frames)
+        scope_track(frames, clip, {"rules_revision":"1.1.3"})
+        self.assertEqual(repr(frames), original)
+        self.assertEqual(clip[0]["scopeCommands"], [[21, 0, True], [148, 0, False]])
+        self.assertEqual(clip[0]["scopeShots"], [[41, 0, True], [134, 0, True]])
+        self.assertEqual(clip[0]["scopeSource"], "presentation")
+
+    def test_hold_without_shooting_then_move(self):
+        frames, clip = self.fixture()
+        for frame in frames[2:]:
+            frame["aim"][0][2] = 123
+        for frame in frames[8:]:
+            frame["units"][0][0] = 9 * frame["t"]
+        scope_track(frames, clip, {"rules_revision":"1.1.3"})
+        self.assertEqual(clip[0]["scopeCommands"], [[13, 0, True], [90, 0, False]])
+        self.assertEqual(clip[0]["scopeShots"], [])
+
+    def test_no_zoom_on_short_pause_or_while_switching(self):
+        frames, clip = self.fixture()
+        for frame in frames[2:4]:
+            frame["aim"][0][2] = 123
+        for item in clip[4:]:
+            item["guns"][0] = "weapon_glock"
+        scope_track(frames, clip, {"rules_revision":"1.1.3"})
+        self.assertEqual(clip[0]["scopeCommands"], [])
+
+    def test_utility_breaks_a_hold(self):
+        frames, clip = self.fixture()
+        for frame in frames:
+            frame["aim"][0][2] = 123
+        clip[0]["utility"] = [dict(start=80, owner=0)]
+        scope_track(frames, clip, {"rules_revision":"1.1.3"})
+        self.assertEqual(clip[0]["scopeCommands"], [[-16, 0, True], [61, 0, False], [95, 0, True]])
+
+    def test_preserve_older_recordings(self):
+        for rev in ("1.1.1", "21-rc4", "1.1.2"):
+            frames, clip = self.fixture()
+            scope_track(frames, clip, {"rules_revision":rev})
+            self.assertNotIn("scopeCommands", clip[0])
+        frames = [snapshot(0, False), snapshot(1, False, False)]
+        clip = [dict(fire=[[1, 7, 2, "weapon_awp"]]), {}]
+        scope_track(frames, clip, {"rules_revision":"1.1.1"})
+        self.assertEqual(clip[0]["scopeShots"], [[1, 7, False]])
+        self.assertEqual(clip[0]["scopeCommands"], [])
+
+
 class PreviewTests(unittest.TestCase):
     def test_preview_reports_both_different_and_missing_contacts(self):
         with tempfile.TemporaryDirectory() as d:
