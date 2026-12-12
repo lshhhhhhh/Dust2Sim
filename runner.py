@@ -25,7 +25,7 @@ def match(files, seed, accounts, strict, record, captains=DEFAULT_CAPTAINS, matc
     if strict:
         factory.TIME_LIMITS = SeatGame.TIME_LIMITS
         commands = [[sys.executable,"-B","-X","utf8",str(Path(__file__).with_name("dust2sim.py")),
-                     "worker",str(p)] for p in files]
+                     "worker",str(p.resolve())] for p in files]
         result,replay = run_match(factory,commands,[p.name for p in files],seed,record)
         broken = [(i,b["dead"],b["faults"]) for i,b in enumerate(result["bots"]) if b["dead"] or b["faults"]]
         if broken:
