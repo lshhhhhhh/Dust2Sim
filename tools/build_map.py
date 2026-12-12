@@ -45,8 +45,9 @@ def main():
     ramps.main(fine=True)
     ramps.main(fine=True,crease=True)
     bomb_field.bake(ROOT,args.bomb_field,out/"c4-health.bin.gz")
-    from import_map import check
+    from import_map import check, export_navigation
     check(out)
+    export_navigation(out)
     print("Local map matches all eleven competition data files:",out)
 
 

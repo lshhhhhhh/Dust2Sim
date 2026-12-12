@@ -4,12 +4,16 @@ import hashlib
 import gzip
 import json
 import shutil
+import sys
 from pathlib import Path
 import tempfile
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
 TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS.parent))
+import window_route
+
 EXPECTED = json.loads((TOOLS/"map-files.json").read_bytes())
 DEST = TOOLS.parent/"dust2"
 TABLES_URL = "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip"
@@ -23,6 +27,15 @@ def check(folder, *, packed=False):
         with opener(folder/name,"rb") as src:
             if hashlib.file_digest(src,"sha256").hexdigest() != hashes["packed" if packed else "content"]:
                 raise ValueError(f"Incompatible map file: {name}")
+    derived = folder / window_route.GRAPH_FILE
+    if derived.exists():
+        expected = window_route.graph((folder / "navigation.json").read_bytes())
+        if json.loads(derived.read_bytes()) != expected:
+            raise ValueError(f"Incompatible navigation: {derived.name}")
+
+
+def export_navigation(folder):
+    window_route.export_graph(folder, window_route.graph((folder / "navigation.json").read_bytes()))
 
 
 def download(url, target):
@@ -55,6 +68,7 @@ def install(args):
             extract_map(tables, stage, EXPECTED.keys() - {MESH})
             extract_map(geometry, stage, [MESH])
         check(stage, packed=True)
+        export_navigation(stage)
         stage.rename(DEST)
 
 
@@ -70,6 +84,8 @@ def main():
     try:
         if args.check or DEST.exists():
             check(DEST)
+            if not args.check:
+                export_navigation(DEST)
             print("Installed map verified.")
         else:
             install(args)

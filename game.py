@@ -2,7 +2,7 @@
 import json
 import math
 import random
-from map_dust2 import (EDGES, ENTRANCES, NAV, SITES, SPAWNS, XY, advance,
+from map_dust2 import (EDGES, ENTRANCES, NAV, SITES, SPAWNS, XY, advance, navigation_path,
                        smoke_blocks, static_visible)
 
 
@@ -58,7 +58,7 @@ class Game:
     def header(self):
         return dict(map="de_dust2", build=NAV["version"], tick_ms=TICK_MS,
                     sites={k: XY[n] for k,n in SITES.items()}, site_nodes=SITES,
-                    entrances=ENTRANCES, navigation="dust2/navigation.json")
+                    entrances=ENTRANCES, navigation=navigation_path())
 
     def visible(self, a, b):
         return static_visible(a,b) and not any(smoke_blocks(a,b,c) for c in self.smoke)

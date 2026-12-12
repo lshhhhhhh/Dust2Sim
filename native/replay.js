@@ -310,11 +310,11 @@ function place(index,fraction,initial=false) {
             continue;
         }
         const mid=frames[index].groundMid?.[i];
-        const steps=frames[index].groundSteps;
-        const segments=steps ? steps.length+1 : mid ? 2 : 1;
+        const path=frames[index].sampledPaths?.[i], steps=frames[index].groundSteps;
+        const segments=path ? path.length+1 : steps ? steps.length+1 : mid ? 2 : 1;
         const section=Math.min(segments-1,Math.floor(fraction*segments));
-        const origin=section===0 ? a : steps ? steps[section-1][i] : mid;
-        const dest=section===segments-1 ? b : steps ? steps[section][i] : mid;
+        const origin=section===0 ? a : path ? path[section-1] : steps ? steps[section-1][i] : mid;
+        const dest=section===segments-1 ? b : path ? path[section] : steps ? steps[section][i] : mid;
         const progress=fraction*segments-section;
         const location=vec(mix(origin[0],dest[0],progress),mix(origin[1],dest[1],progress),mix(origin[2],dest[2],progress));
         let look={pitch:mix(a[3],b[3],fraction),yaw:angle(a[4],b[4],fraction),roll:0};
@@ -393,7 +393,7 @@ function place(index,fraction,initial=false) {
                         p.Teleport({position:destination,velocity:v});
                     } else p.Teleport({velocity:v});
                 } else {
-                    const step=frames[0].hullWalk && !jumping && stepOnSupport(p,pos,velocity);
+                    const step=(frames[0].hullWalk || path) && !jumping && stepOnSupport(p,pos,velocity);
                     if (step) p.Teleport({position:step,velocity:vec(0,0,0)});
                     else p.Teleport({velocity});
                 }

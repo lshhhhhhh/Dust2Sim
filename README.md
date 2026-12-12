@@ -8,7 +8,7 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 ## 跑第一局
 
-下载[源码包](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-source.zip)并解压，或克隆本仓库。在项目根目录打开 Windows PowerShell，使用 Python 3.12 x64 运行以下命令。训练 Bot 只需要 Python 和地图数据，录制 DEM 时才需要 CS2 专服。
+下载[Dust2Sim 1.1.1 源码包](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.1.1/Dust2Sim-1.1.1-source.zip)并解压，或克隆本仓库。在项目根目录打开 Windows PowerShell，使用 Python 3.12 x64 运行以下命令。训练 Bot 只需要 Python 和地图数据，录制 DEM 时才需要 CS2 专服。
 
 ```powershell
 py -3.12 -m venv .venv
@@ -20,6 +20,8 @@ py -3.12 -m venv .venv
 首次安装会下载约 67 MB 的[模拟器数据表](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip)和 [AWPy 地图几何数据](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip)，校验后安装到 `dust2/`。以后可以离线训练。[手动下载与导入](docs/map-data.md)
 
 默认由十个 [Easy Bot](easy_bot.py) 打一局，回放写入 `out/match.json`。省略 `--rounds` 即可打完整场常规赛。
+
+**1.1.1 修复了 B 窗双向通行。** 已有地图可直接复用。执行 `tools/import_map.py --download` 或运行第一局时，程序会在本地生成更新后的导航图。Bot 可把 `map_dust2.B_WINDOW` 作为普通移动目标，裁判自动处理起跳和落地。[查看导航节点和示例](docs/protocol.md#b-窗)
 
 ## 用自己的 Bot 挑战 Easy Bot
 

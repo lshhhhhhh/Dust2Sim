@@ -8,7 +8,7 @@ Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams
 
 ## Run your first round
 
-Unpack the [source ZIP](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-source.zip) or clone this repository. Open Windows PowerShell in the project root and use 64-bit Python 3.12. You can train bots with Python and the map data alone. Recording a DEM also requires a local CS2 server.
+Unpack the [Dust2Sim 1.1.1 source ZIP](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.1.1/Dust2Sim-1.1.1-source.zip) or clone this repository. Open Windows PowerShell in the project root and use 64-bit Python 3.12. You can train bots with Python and the map data alone. Recording a DEM also requires a local CS2 server.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -20,6 +20,8 @@ py -3.12 -m venv .venv
 The installer downloads about 67 MB of [Dust2Sim tables](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip) and [AWPy geometry](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip), verifies the files and installs them in `dust2/`. You can then train offline. If you downloaded both ZIPs manually, use `.venv\Scripts\python tools/import_map.py --archives Dust2Sim-1.0.0-tables.zip geometry.zip` instead of the download command. [Other map setup options in Chinese](docs/map-data.md)
 
 The last command plays one round with [Easy Bot](easy_bot.py) in all ten slots and writes `out/match.json`. Omit `--rounds` to play a full regulation match.
+
+**1.1.1 restores travel through B window in both directions.** Existing map data still works. Running `tools/import_map.py --download` or starting your first round builds the updated graph locally. Use `map_dust2.B_WINDOW` as a regular movement goal. The simulator handles takeoff and landing. Read the active graph from `obs["board"]["navigation"]` on turn zero.
 
 ## Play against Easy Bot
 

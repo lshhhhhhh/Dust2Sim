@@ -112,13 +112,53 @@ def compile_plugin(css, plugin):
         raise RuntimeError(out.stdout+out.stderr)
 
 
+def stage_sampled_edges(clip, frames, movement, nav):
+    """Forward the measured path for just the actors traversing a sampled link."""
+    edges = {(e["start"],e["end"]):e for e in movement.get("sampled_edges",())}
+    if not edges:
+        return
+    step = movement["physics_ms"]
+    for k,frame in enumerate(frames[1:]):
+        for seat,offset,a,b,phase in frame.get("sampled_motion",()):
+            edge = edges[a,b]
+            points = frame["ground_steps"]
+            if len(points) * step + step != 200:
+                raise ValueError("Missing samples in recorded movement")
+            samples = [[round(-2476+4.4*x,3),round(3239-4.4*y,3),round(4.4*z+1,3)]
+                       for x,y,z in (row[seat] for row in points)]
+            clip[k].setdefault("sampledPaths",{})[seat] = samples
+            if edge["kind"] == "step":
+                continue
+            if seat not in clip[k].setdefault("jumping",[]):
+                clip[k]["jumping"].append(seat)
+            if edge["kind"] != "jump" or (phase and k):
+                continue
+            begin = k*200 + offset - phase*step
+            duration = edge["duration_ms"]
+            end = round((begin+duration)*64/1000)
+            x,y,z = nav[b]
+            dest = [round(-2476+4.4*x,2),round(3239-4.4*y,2)]
+            if begin < 0:
+                # The cut starts mid-arc. Resume velocity without a second launch.
+                v0 = (z-nav[a][2])*4.4/(duration/1000) + 400*duration/1000
+                clip[0].setdefault("airStart",{})[seat] = v0 + 800*begin/1000
+                continue
+            clip[0].setdefault("jumpResumes",[])
+            clip[0].setdefault("jumpCommands",[]).append(
+                [round(begin*64/1000),seat,*dest,end,round(4.4*nav[a][2],2),
+                 round(4.4*z,2),"follow_route"])
+
+
 def stage_round(data, number, start, seconds, models, *, source_frames=None):
     if not 1<=number<=len(data["rounds"]):
         raise ValueError("Round outside replay")
     r=data["rounds"][number-1]
     if r["header"].get("build")!=2000950 or r["header"].get("tick_ms")!=200:
         raise ValueError("Expected Dust II build 2000950 at 5 Hz")
-    nav=json.loads((HERE.parent/"dust2/navigation.json").read_bytes())["nodes"]
+    graph = HERE.parent/"dust2/navigation.json"
+    if r["header"].get("navigation") == "dust2/navigation-1.1.1.json":
+        graph = graph.with_name("navigation-1.1.1.json")
+    nav=json.loads(graph.read_bytes())["nodes"]
     frames=source_frames if source_frames is not None else recording_frames(r["frames"],start,seconds)
     if not frames or any(b["t"]!=a["t"]+1 for a,b in zip(frames,frames[1:])):
         raise ValueError("Expected contiguous recorded frames in the requested time range")
@@ -201,6 +241,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
                     if seat not in frame.setdefault("jumping",[]):
                         frame["jumping"].append(seat)
         clip[0]["jumpCommands"] = launches
+    stage_sampled_edges(clip,frames,r["header"].get("movement",{}),nav)
     # Snapshots close a 200 ms action. A tap is audible at its beginning.
     # Progress > 1 already in the first snapshot means the sound predates this cut.
     taps = []

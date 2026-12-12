@@ -16,7 +16,7 @@ from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, 
                   KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
 from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRICES, WEAPONS, magazine, HIT_LOCATIONS, bullet_damage, issue_ammo,
                      new_half, purchase, wallet)
-from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
+from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
                        exposure_percent, smoke_blocks, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
 
 
@@ -240,7 +240,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="21-rc12-pro-aim", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.1", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
@@ -255,7 +255,8 @@ class LeagueGame(GroundGame, Game):
                     movement=dict(lateral=dict(units="CS2",directions=16,sample_spacing=lateral.SPACING,
                                                max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), scoped_awp_ups=100, physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
                                   contact_response="sweep_slide",body_width=WIDTH,body_height=HEIGHT,objective_reach=STEP,
-                                  jump_routes=[list(route) for route in JUMP_ROUTES]),
+                                  jump_routes=[list(route) for route in JUMP_ROUTES],
+                                  sampled_edges=NAV["sampled_edges"]),
                     penetration={k:dict(max_bodies=w.max_bodies,retained_damage=w.retained_damage)
                                  for k,w in WEAPONS.items()},
                     friendly_damage=dict(bullet=FRIENDLY_BULLET_SCALE,he=FRIENDLY_HE_SCALE,fire=FRIENDLY_FIRE_SCALE),
@@ -1112,6 +1113,7 @@ class LeagueGame(GroundGame, Game):
         nodes=getattr(self,"aim_nodes",[None]*len(self.units))
         return dict(super().frame(), units=[[*self.coords[u["id"]][:2], u["hp"],u["progress"],u["pos"]] for u in self.units],
                     ground_z=[p[2] for p in self.coords], lateral_moves=[lateral.status(p,self.relative_moves.get(i)) for i,p in enumerate(self.rails)],ground_mid=self.midpoint, ground_steps=self.ground_samples,
+                    sampled_motion=self.sampled_motion,
                     shot_floor=self.shot_floor, shot_points=self.shot_points, shot_motion=self.shot_motion, moving_preaim=list(self.moving_preaim), aim=[[self.start_yaw[i] if self.turn>BUY_TICKS else u["yaw"],u["yaw"],nodes[i]]
                                           for i,u in enumerate(self.units)], c4=self.c4_frame(), kit=[
             [u["cash"],u["gun"],u["ammo"][u["gun"]],u["armor"],u["flash"],u["blind_until"],

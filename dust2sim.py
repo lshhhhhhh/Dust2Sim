@@ -11,8 +11,7 @@ EASY_BOT = ROOT / "easy_bot.py"
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--version", action="version",
-                     version=f"{RELEASE['name']} {RELEASE['version']} ({RELEASE['rules_revision']})")
+    cli.add_argument("--version", action="version", version=f"{RELEASE['name']} {RELEASE['version']}")
     commands = cli.add_subparsers(dest="command", required=True)
     worker = commands.add_parser("worker", help="Read observations and write actions as JSON lines")
     worker.add_argument("player", type=Path)

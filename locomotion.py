@@ -1,6 +1,7 @@
 """Ground motion on Dust II navigation edges. Velocities use CS2 units/second."""
 import heapq
 import math
+import window_route
 from functools import lru_cache
 from typing import NamedTuple
 
@@ -30,6 +31,9 @@ class Rail(NamedTuple):
     def point(self):
         if self.a == self.b:
             return tuple(XYZ[self.a])
+        track = window_route.TRACKS.get((self.a, self.b))
+        if track:
+            return track[round(self.fraction * (len(track)-1))]
         return tuple(x+(y-x)*self.fraction for x,y in zip(XYZ[self.a],XYZ[self.b]))
 
     def stopped(self):
@@ -82,6 +86,12 @@ def advance(state, goal, maximum, cap, detour, jump_allowed):
     if (a,b) in JUMP_STEPS:
         if f==0 and (a,b) in JUMP_TAKEOFF and not jump_allowed(JUMP_TAKEOFF[a,b]):
             return Rail(a,a,0.,0.)
+        track = window_route.TRACKS.get((a,b))
+        if track:
+            n = len(track)-1
+            i = round(f*n)
+            speed = math.dist(track[i][:2],track[i+1][:2])*SCALE*1000/STEP_MS
+            return Rail(a,b,(i+1)/n,speed)
         # Archived jump links are sampled every decision tick. Keep their native airtime.
         return Rail(a,b,min(1.,f+STEP_MS/200),edge(a,b)[0]/.2)
 
@@ -270,6 +280,7 @@ class GroundGame:
         self.coords=[s.point() for s in self.rails]
         self.midpoint=[]
         self.ground_samples=[]
+        self.sampled_motion=[]
         self.shot_floor=[]
         self.shot_points=[]
         self.shot_motion=[]
@@ -327,6 +338,7 @@ class GroundGame:
         import lateral
         import slide_ground
         self.ground_samples=[]
+        self.sampled_motion=[]
         targets=[(i,a[1],None,"") for i,a in self.firing_orders.items()
                  if a[0]=="shoot" and 0<=a[1]<len(self.units)]
         held_targets={}
@@ -424,6 +436,17 @@ class GroundGame:
                             ends[i]=starts[i]
                             break
             slide_ground.resolve(self,states,plans,starts,ends,alive,moves,maximum)
+            # Node transitions happen halfway through a traversal. Record the
+            # true sub-tick onset so a replay never treats a step as a jump.
+            for i in alive:
+                p = plans[i]
+                if not isinstance(p, Rail):
+                    continue
+                samples = window_route.TRACKS.get((p.a, p.b))
+                if samples and starts[i] != ends[i]:
+                    phase = round(p.fraction * (len(samples)-1))
+                    if phase == 1 or begin == 0:
+                        self.sampled_motion.append([i, begin, p.a, p.b, phase-1])
             self.window=(begin,states,plans,starts,ends,alive,maximum)
             self.sample_motion(begin)
             for uid,target,stability,label in self.angle_targets():
