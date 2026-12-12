@@ -1,6 +1,7 @@
 """Record one league round on an isolated local CS2 SourceTV server."""
 import argparse
 from collections import Counter
+from scope_tape import audit_scopes, scope_track
 from smoke_cues import native_smoke_cues, recording_frames
 from spawn_vaults import repair_spawn_vaults
 import bisect
@@ -43,7 +44,7 @@ SIDE_MODELS=("agents/models/tm_phoenix/tm_phoenix.vmdl","agents/models/ctm_sas/c
 
 def recorder_fingerprint():
     digest = hashlib.sha256()
-    for name in ("record_demo.py", "replay.js", "DustReplay.cs", "utility_tape.py", "ReplayUtility.cs", "motion_audit.py", "smoke_cues.py", "foot_support.py", "spawn_vaults.py", "restore_renderer.py", "replay_io.py"):
+    for name in ("record_demo.py", "scope_tape.py", "replay.js", "DustReplay.cs", "utility_tape.py", "ReplayUtility.cs", "motion_audit.py", "smoke_cues.py", "foot_support.py", "spawn_vaults.py", "restore_renderer.py", "replay_io.py"):
         digest.update((HERE / name).read_bytes())
     return digest.digest()
 
@@ -190,10 +191,19 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
                      and e.get("affected",{}).get(str(seat),e.get("affected",{}).get(seat,0))>0]
             clip[-1].setdefault("areaHits",{})[seat]=[64 if sources else 8,
                                                      sources[0] if len(sources)==1 else None]
-    routes = r["header"].get("movement", {}).get("jump_routes", ())
+    movement = r["header"].get("movement", {})
+    sampled_walk = (movement.get("replay_sample_ms") == 25 and
+                    any(f.get("ground_steps") for f in frames[1:]))
+    routes = movement.get("jump_routes", ())
     if routes:
         steps = {pair for route in routes for pair in zip(route,route[1:])}
         takeoffs = {(route[0],route[1]):route for route in routes}
+        # A 25 ms movement substep can finish the approach and enter the
+        # jump within the same replay frame. The previous nearest node is
+        # then still a neighbor of the takeoff. Match only a unique first
+        # air node, never a later midair sample or an unrelated approach.
+        first_air = {route[1]:route for route in routes if len(route)>2
+                     and sum(other[1] == route[1] for other in routes) == 1}
         # A cut can begin 200 or 400 ms into the measured CS2 trajectory.
         midair_vz = {node:301.99-800*.2*phase for route in routes
                      for phase,node in enumerate(route[1:-1],1)}
@@ -212,6 +222,10 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
             flying = []
             for seat,(a,b) in enumerate(zip(before["units"],after["units"])):
                 pair = a[4], b[4]
+                if (pair not in steps and sampled_walk and b[4] in first_air and a[4] not in midair_vz):
+                    start = first_air[b[4]][0]
+                    if math.dist(a[:2], nav[start][:2]) * 4.4 <= 48:
+                        pair = start, b[4]
                 if a[2] and pair in steps:
                     flying.append(seat)
                     if pair in takeoffs:
@@ -332,7 +346,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
                     k = nxt
                 else:
                     k += 1
-    if r["header"].get("rules_revision") in ("21-rc2", "21-rc3", "21-rc4"):
+    if sampled_walk or r["header"].get("rules_revision") in ("21-rc2", "21-rc3", "21-rc4"):
         clip[0].update(hullWalk=True,spawnExits=[],bStack=[],repairedStances=0)
     else:
         support = dust2_support()
@@ -441,6 +455,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
             clip[index]["fire"] = fire[::-1]
             clip[index]["health"] = [[native_tick(offset),victim,shooter,hp]
                                      for offset,victim,shooter,hp in frame["shot_health"]]
+    scope_track(frames,clip)
     return clip,cast,names
 
 
@@ -627,16 +642,19 @@ def apply_measured_recoil(clip, native_log):
             shot.append(list(measurement[1:]) if measurement else [0.,0.])
 
 
-def verify_hitgroups(clip, native_log, diagnostics):
+def verify_hitgroups(clip, native_log, diagnostics, *, preview=False):
     expected = {tuple(hit) for frame in clip for hit in frame.get("hitgroups", ())}
-    if not expected:
-        return
     actual = {tuple(map(int, line.split()[1:])) for line in native_log.read_text("utf8").splitlines()
-              if line.startswith("contact_group ")}
-    if missing := expected - actual:
+              if line.startswith("contact_group ")} if expected else set()
+    missing = sorted(expected - actual)
+    if missing and not preview:
         shutil.copyfile(native_log, diagnostics)
         raise RuntimeError(f"CS2 did not register the recorded hitgroup (tick, shooter, victim, group): "
-                           f"{sorted(missing)[:5]}; see {diagnostics}")
+                           f"{missing[:5]}; see {diagnostics}. Use --preview to keep an audited preview.")
+    return dict(expected=len(expected), confirmed=len(expected)-len(missing),
+                discrepancies=[dict(tick=t, shooter=s, victim=v, expected=g,
+                                    observed=sorted(h[3] for h in actual if h[:3] == (t,s,v)))
+                               for t,s,v,g in missing])
 
 
 def mount_costumes(game, resources):
@@ -719,6 +737,8 @@ def record(args):
              "+tv_transmitall","1","+tv_snapshotrate","64","+map","de_dust2"]
         log=stage/"server.txt"
         native_log=plugin/"capture.log"
+        preview = getattr(args, "preview", False)
+        hitgroup_report = None
         timed_shots = sum(len(f.get("fire", ())) for f in clip)
         recoil_mode = "native_two_pass" if timed_shots else ("no_shots" if "fire" in clip[0] else "native_legacy_feedback")
         for rehearsal in ([True,False] if timed_shots else [False]):
@@ -749,11 +769,18 @@ def record(args):
             if "fire" in clip[0]:
                 verify_native_fire(clip,names,native_log,LAB/(stage.name+"-fire.log"))
                 if not rehearsal:
-                    verify_hitgroups(clip,native_log,LAB/(stage.name+"-hitgroup.log"))
+                    hitgroup_report = verify_hitgroups(clip,native_log,LAB/(stage.name+"-hitgroup.log"),
+                                                       preview=preview)
+                    if hitgroup_report["discrepancies"]:
+                        print(f"PREVIEW: {len(hitgroup_report['discrepancies'])} unconfirmed hitgroups. "
+                              "See hitgroups.discrepancies in the recording report.")
             if rehearsal:
                 apply_measured_recoil(clip,native_log)
                 native_log.unlink()
                 demo.unlink()
+        scope_report = audit_scopes(clip,native_log)
+        if scope_report["mismatches"]:
+            print(f"WARNING: {scope_report['mismatches']} AWP scope mismatches. See awp_scope.shots.")
         contact_report = audit_contacts(clip,native_log) if "fire" in clip[0] else None
         utility_report = verify_utility(clip,native_log)
         path_gaps = [dict(zip(("seat","start_tick","end_tick","horizontal_error","below_route"),map(int,fields)))
@@ -803,12 +830,13 @@ def record(args):
         meta.write(json.dumps(dict(demo_sha256=digest, recorder=recorder_fingerprint().hex(), server_build=server_build,
                                    round_origin_tick=origin, first_frame_time=start_frame["t"]*.2, tick_rate=64, recoil_mode=recoil_mode,
                                    requested_start=args.start, smoke_windows=smoke_windows,
+                                   preview=preview, hitgroups=hitgroup_report,
                                    timed_shots=timed_shots, rules_version=data["rounds"][args.round-1]["header"].get("rules_version"),
                                    jump_audit=jump_report, path_gaps=path_gaps, unsafe_corrections=unsafe_corrections(text),
                                    stance_audit=stance_audit, spawn_exits=clip[0]["spawnExits"], b_stack=clip[0]["bStack"],
                                    defuse_taps=len(clip[0].get("defuseTaps",())),
                                    round_end=clip[-1].get("roundEnd"), native_c4=bomb_report,
-                                   native_utility=utility_report, contacts=contact_report)).encode())
+                                   native_utility=utility_report, awp_scope=scope_report, contacts=contact_report)).encode())
     os.replace(meta.name,args.output.with_suffix(".recording.json"))
     print(f"{args.output.resolve()}  {len(clip)} simulation frames; models {cast}")
 
@@ -824,6 +852,8 @@ if __name__=="__main__":
     parser.add_argument("--server",type=Path,default=DEFAULT_SERVER)
     parser.add_argument("--port",type=int,default=27481)
     parser.add_argument("--costumes",type=Path,help="Mount a private directory of compiled costume resources.")
+    parser.add_argument("--preview",action="store_true",
+                        help="Keep a tactical preview with reported hitgroup discrepancies. Other checks still apply.")
     parser.add_argument("--fire-audit",type=Path,help="Save native fire events and per-tick player motion from the recording server.")
     parser.add_argument("--camera-track",type=Path,help="Add a broadcast camera on an independent, non-playing slot.")
     args=parser.parse_args()

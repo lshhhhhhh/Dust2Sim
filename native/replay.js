@@ -119,7 +119,8 @@ function shotPoint(shot, pawn, eye) {
                 const first=traceShot(pawn,eye,end).find(r=>players.includes(r.hitEntity));
                 if (first?.hitEntity===target && first.hitGroup===group) return end;
             }
-            return point(0,heights[0]);
+            // If the requested body part is hidden in the animated pose,
+            // fall through to visible body samples. Still audit the original group.
         }
         // A floor sample can be inside a stair, or the body may be partly behind a box.
         // Check the live model against the live map before choosing a visible point.

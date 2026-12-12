@@ -99,3 +99,16 @@ test('a recorded miss at a distant cell clears the teammate crossing immediately
     const fraction=60/point.x;
     assert.ok(Math.abs(point.y*fraction)>=24 || (point.z-eye.z)*fraction>=14);
 });
+
+test('a hidden recorded group falls back to the visible pose without changing the verdict',()=>{
+    const eye={x:0,y:0,z:64}, shooter={GetActiveWeapon:()=>weapon};
+    const victim={IsValid:()=>true,GetHealth:()=>100,GetEyePosition:()=>({x:100,y:0,z:64})};
+    const Instance={OnScriptInput(){},TraceBullet:()=>[],
+        TraceLine:({end})=>({hitEntity:end.z>=56 ? victim : undefined})};
+    const result=vm.runInNewContext(code+
+        '\nplayers.push(shooter,victim); hitGroups[0].set(12,5);'+
+        '[shotPoint([12,0,9,"weapon_mp9",1,true,[100,0,52]],shooter,eye),hitGroups[0].get(12)];',
+        {Instance,shooter,victim,eye});
+    assert.ok(result[0].z>=56);
+    assert.equal(result[1],5);
+});

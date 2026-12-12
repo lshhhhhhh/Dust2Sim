@@ -228,6 +228,7 @@ class LeagueGame(GroundGame, Game):
         self.start_yaw = [0.] * len(self.units)
         self.moving_preaim = {}
         self.shot_offsets_ms = []
+        self.shot_scoped = []
         self.shot_hitgroups = []
         self.shot_health = []
         self.dropped_kits = Counter()
@@ -614,6 +615,7 @@ class LeagueGame(GroundGame, Game):
         self.aim_nodes = [None]*len(self.units)
         self.moving_preaim.clear()
         self.shot_offsets_ms = []
+        self.shot_scoped = []
         self.shot_hitgroups = []
         self.shot_floor = []
         self.shot_points = []
@@ -907,6 +909,7 @@ class LeagueGame(GroundGame, Game):
         self.shot_floor.append(point[2])
         self.shot_points.append(self.player_points(u,v)[0] if sound_node is None else cover.eye(XYZ[sound_node]))
         self.shots.append([uid,first["id"] if first else v["id"],self.coords[uid][:2],point[:2],hit])
+        self.shot_scoped.append(gun == "awp" and u["scoped"])
         self.shot_hitgroups.append(None)
         if not hit:
             return True
@@ -1118,7 +1121,8 @@ class LeagueGame(GroundGame, Game):
                                           for i,u in enumerate(self.units)], c4=self.c4_frame(), kit=[
             [u["cash"],u["gun"],u["ammo"][u["gun"]],u["armor"],u["flash"],u["blind_until"],
              round(u["yaw"]),u["smoke"],u["he"],u["fire"],u["defuse_kit"]] for u in self.units],
-            shot_offsets_ms=self.shot_offsets_ms,
+            scoped=[u["id"] for u in self.units if u["hp"] and u["gun"]=="awp" and u["scoped"]],
+            shot_offsets_ms=self.shot_offsets_ms, shot_scoped=self.shot_scoped,
             shot_hitgroups=(self.shot_hitgroups+[None]*len(self.shots))[:len(self.shots)],shot_health=self.shot_health,
             footsteps=list(self.footstep_nodes),walking=sorted(self.walking),friendly_fire=self.friendly_fire,
             blocked=sorted(self.blocked),penetrations=self.penetrations,

@@ -8,7 +8,7 @@ Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams
 
 ## Run your first round
 
-Unpack the [Dust2Sim 1.1.1 source ZIP](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.1.1/Dust2Sim-1.1.1-source.zip) or clone this repository. Open Windows PowerShell in the project root and use 64-bit Python 3.12. You can train bots with Python and the map data alone. Recording a DEM also requires a local CS2 server.
+Unpack the [Dust2Sim 1.1.2 source ZIP](https://github.com/lshhhhhhh/Dust2Sim/archive/refs/tags/v1.1.2.zip) or clone this repository. Open Windows PowerShell in the project root and use 64-bit Python 3.12. You can train bots with Python and the map data alone. Recording a DEM also requires a local CS2 server.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -48,6 +48,8 @@ The recorder uses a local Windows CS2 server. The tested setup uses server build
 ```
 
 Open the console in a matching CS2 client and enter `playdemo "path/to/round01.dem"`. The accompanying `.recording.json` lists the server build, discrepancies between native and simulated hits, and corrections to jumps and positions. [Recorder](native/record_demo.py) · [Server plugin](native/DustReplay.cs) · [Replay script](native/replay.js)
+
+Version 1.1.2 replays the bot’s recorded scope state. Check `obs["me"]["scoped"]` and use `["scope", True]` or `["scope", False]` in Python. The `hold` action alone leaves zoom unchanged. The recorder marks missing state in older tapes as `unknown` and skips speculative zoom. Check `awp_scope.shots` in the recording report for the requested and native states. If a contact hits a different body part, the default export stops. Pass `--preview` to keep a review copy with the differences listed under `hitgroups.discrepancies`.
 
 ## Run the tests
 

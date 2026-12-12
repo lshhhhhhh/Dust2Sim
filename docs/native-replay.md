@@ -26,3 +26,13 @@
 在对应版本的 CS2 客户端控制台执行 `playdemo "DEM 文件路径"`。游戏 HUD、观战视角和播放控制由客户端提供。只录一个片段可追加 `--start 16.8 --seconds 3`，时间使用裁判回合秒数。普通的逐发比赛记录会先测量原生射击偏移，再录最终 DEM。
 
 `.recording.json` 中的 `contacts.discrepancies` 给出命中差异，`jump_audit`、`path_gaps` 和 `unsafe_corrections` 用于定位动作问题。`demo_sha256` 与 DEM 内容对应，`round_origin_tick` 是游戏内的起始时钟。游戏不兼容新版 DEM 时可核对报告中的 `server_build`。
+
+### 开镜记录
+
+1.1.2 起，帧内的 `scoped` 列出这拍结束时还活着且处于开镜状态的席位。`shot_scoped` 与 `shots` 一一对应，记录开火时的状态。射手可能在同一拍稍后出局，所以逐发复查以 `shot_scoped` 为准。两个字段均为回放数据，选手只从自己的 `me.scoped` 读取状态。
+
+录制器使用 CS2 原生开关镜和射击后的自动回镜。在剪辑起点已经开镜时，专服在预播放阶段恢复视角。报告中的 `awp_scope.changes` 给出切换指令，`views` 记录专服视角变化，`shots` 逐发对照裁判与专服的状态和倍率。这些 tick 都相对录制片段的第一帧，负数表示预播放。`mismatches` 统计逐发不一致的数量。旧回放没有这两个字段时，录制器不主动开镜，报告标为 `source: "unknown"`，无法从中判断原选手是否开镜。
+
+### 预览与严格核对
+
+默认录制会在原生命中部位与裁判不符时停止。若只想检查回合过程，可追加 `--preview`。预览仍使用原始命中记录，并核对原生开火、道具和回合事件。报告中的 `preview` 为 `true`，`hitgroups.discrepancies` 逐项列出期望和实测部位。实测列表为空表示该时刻未检测到对预期对象的原生接触。对照画面时还要检查 `contacts.discrepancies` 和 `awp_scope.mismatches`。

@@ -42,7 +42,12 @@ public partial class DustReplay : BasePlugin
     private int bombTarget;
     private bool bombExploded, roundFinished;
     private int recordTail = 96;
-    private ILookup<int, int> awpScopeAt;
+    private ILookup<int, JsonElement> scopeCommands;
+    private ILookup<int, int> resumeZoomBy;
+    private readonly bool[] manageScope = new bool[10];
+    private readonly bool[] wantScope = new bool[10];
+    private readonly bool[] lastScope = new bool[10];
+    private readonly int[] scopeRetry = new int[10];
     private List<(int prepTick, int throwTick, float x, float y, float z, int until)> smokeJobs = new();
     private readonly Queue<(Vector position,int until)> pendingSmokePos = new();
     private readonly Dictionary<int,List<CSmokeGrenadeProjectile>> smokeEnds = new();
@@ -71,6 +76,69 @@ public partial class DustReplay : BasePlugin
         File.AppendAllText(Path.Combine(ModuleDirectory, "capture.log"), lines.ToString());
     }
 
+    // Use native secondary input so the engine updates the viewmodel, FOV,
+    // zoom events and post-shot recovery together. Never guess from future shots.
+    private void ReplayScopes(int tick)
+    {
+        if (scopeCommands == null) return;
+        foreach (var command in scopeCommands[tick])
+        {
+            int seat = command[1].GetInt32();
+            manageScope[seat] = true;
+            wantScope[seat] = command[2].GetBoolean();
+            scopeRetry[seat] = tick;
+        }
+        for (int seat=0; seat<actors.Length; seat++)
+        {
+            if (!manageScope[seat]) continue;
+            var actor = actors[seat];
+            var pawn = actor.PlayerPawn.Value;
+            if (pawn == null || pawn.Health <= 0) continue;
+            var inventory = pawn.WeaponServices;
+            var active = inventory?.ActiveWeapon.Value;
+            if (active == null || active.DesignerName != "weapon_awp") continue;
+            var gun = active.As<CCSWeaponBaseGun>();
+            if (pawn.IsScoped != lastScope[seat])
+            {
+                lastScope[seat] = pawn.IsScoped;
+                Log($"awp_view {tick} {seat} {(pawn.IsScoped ? 1 : 0)} {gun.ZoomLevel}");
+            }
+            if (!wantScope[seat])
+            {
+                pawn.ResumeZoom = false;
+                // Cancelling a pending auto-resume must clear the saved level
+                // too, or the next secondary press enters double zoom.
+                if (!pawn.IsScoped && gun.ZoomLevel != 0)
+                {
+                    gun.ZoomLevel = 0;
+                    Utilities.SetStateChanged(gun, "CCSWeaponBaseGun", "m_zoomLevel");
+                }
+            }
+            if (pawn.IsScoped == wantScope[seat] || tick < scopeRetry[seat]) continue;
+            // Native shots temporarily leave the scope. Let CS2 handle that
+            // interval when the referee still requests zoom.
+            if (wantScope[seat] && pawn.ResumeZoom)
+            {
+                // A rounded referee interval can end just before the engine
+                // resumes zoom. Give that pending native transition two ticks.
+                if (resumeZoomBy[tick].Contains(seat))
+                {
+                    gun.NextPrimaryAttackTick = 0;
+                    gun.NextPrimaryAttackTickRatio = 0;
+                }
+                continue;
+            }
+            // The referee has one zoom level. A native secondary press at the
+            // final level exits zoom without showing a second zoomed view.
+            if (!wantScope[seat]) gun.ZoomLevel = 2;
+            gun.NextSecondaryAttackTick = 0;
+            gun.NextSecondaryAttackTickRatio = 0;
+            inventory.As<CCSPlayer_WeaponServices>().NextAttack = 0;
+            controls.InjectUsercmd(actor.Slot, 2048, 30);
+            scopeRetry[seat] = tick + 8;
+        }
+    }
+
     public override void Load(bool hotReload)
     {
         Log("loaded");
@@ -95,21 +163,12 @@ public partial class DustReplay : BasePlugin
         if (clip[0].TryGetProperty("fire",out _))
         {
             timedFire = clip.EnumerateArray().SelectMany(f => f.GetProperty("fire").EnumerateArray()).ToLookup(s => s[0].GetInt32());
-            var scopePairs = new List<(int tick, int seat)>();
-            foreach (var f in clip.EnumerateArray())
+            if (clip[0].TryGetProperty("scopeCommands", out var commands))
             {
-                foreach (var s in f.GetProperty("fire").EnumerateArray())
-                {
-                    if (s.GetArrayLength() >= 4 && s[3].GetString() == "weapon_awp")
-                    {
-                        int st = s[0].GetInt32();
-                        int seat = s[1].GetInt32();
-                        if (st >= 40) scopePairs.Add((st - 36, seat));
-                        if (st >= 16) scopePairs.Add((st - 12, seat));
-                    }
-                }
+                scopeCommands = commands.EnumerateArray().ToLookup(c => c[0].GetInt32());
+                resumeZoomBy = clip[0].GetProperty("scopeShots").EnumerateArray()
+                    .Where(s => s[2].GetBoolean()).ToLookup(s => s[0].GetInt32()-2, s => s[1].GetInt32());
             }
-            awpScopeAt = scopePairs.Distinct().ToLookup(p => p.tick, p => p.seat);
         }
         if (clip[0].TryGetProperty("smokes", out var smokesProp))
         {
@@ -465,6 +524,8 @@ public partial class DustReplay : BasePlugin
         }
         if (actors != null && ticks >= FirstTick-32 && ticks <= finalTick+recordTail)
             PlayUtility(ticks-FirstTick);
+        if (ticks >= FirstTick-16 && ticks < FirstTick && actors?.Length == 10)
+            ReplayScopes(ticks - FirstTick);
         if (ticks >= FirstTick && ticks <= finalTick+damageDelay && actors?.Length == 10)
         {
             // The game consumes the requested button on its following command tick.
@@ -555,34 +616,7 @@ public partial class DustReplay : BasePlugin
                     (float)((dx*Math.Cos(yaw)+dy*Math.Sin(yaw))*gain),
                     (float)((-dx*Math.Sin(yaw)+dy*Math.Cos(yaw))*gain));
             }
-            if(awpScopeAt != null)
-            {
-                foreach(int seat in awpScopeAt[ticks-FirstTick])
-                {
-                    var shooter = actors[seat];
-                    var pawn = shooter.PlayerPawn.Value;
-                    var inventory = pawn?.WeaponServices;
-                    var gun = inventory?.ActiveWeapon.Value;
-                    if (pawn != null && pawn.Health > 0 && gun != null && gun.DesignerName == "weapon_awp")
-                    {
-                        gun.NextSecondaryAttackTick = 0;
-                        gun.NextSecondaryAttackTickRatio = 0;
-                        inventory.As<CCSPlayer_WeaponServices>().NextAttack = 0;
-                        var tok = controls.InjectUsercmd(shooter.Slot, 2048, 30);
-                        pawn.IsScoped = true;
-                        Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_bIsScoped");
-                        var csGun = gun.As<CCSWeaponBaseGun>();
-                        if (csGun != null)
-                        {
-                            csGun.ZoomLevel = 1;
-                            Utilities.SetStateChanged(csGun, "CCSWeaponBaseGun", "m_zoomLevel");
-                        }
-                        shooter.DesiredFOV = 40;
-                        Utilities.SetStateChanged(shooter, "CBasePlayerController", "m_iDesiredFOV");
-                        Log($"awp_scope tick={ticks-FirstTick} seat={seat} tok={tok} scoped={pawn.IsScoped}");
-                    }
-                }
-            }
+            ReplayScopes(ticks - FirstTick);
             if(timedFire != null)
             {
                 foreach(var shot in timedFire[ticks-FirstTick])
@@ -598,25 +632,13 @@ public partial class DustReplay : BasePlugin
                     gun.NextPrimaryAttackTickRatio = 0;
                     gun.Clip1 = shot[2].GetInt32();
                     inventory.As<CCSPlayer_WeaponServices>().NextAttack = 0;
-                    controls.InjectUsercmd(shooter.Slot,1,30);
-                    lastBurstShot[seat] = ticks;
                     if (gun.DesignerName == "weapon_awp")
                     {
                         var pawn = shooter.PlayerPawn.Value;
-                        if (pawn != null)
-                        {
-                            pawn.IsScoped = false;
-                            Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_bIsScoped");
-                        }
-                        var csGun = gun.As<CCSWeaponBaseGun>();
-                        if (csGun != null)
-                        {
-                            csGun.ZoomLevel = 0;
-                            Utilities.SetStateChanged(csGun, "CCSWeaponBaseGun", "m_zoomLevel");
-                        }
-                        shooter.DesiredFOV = 90;
-                        Utilities.SetStateChanged(shooter, "CBasePlayerController", "m_iDesiredFOV");
+                        Log($"awp_shot {ticks-FirstTick} {seat} {(pawn.IsScoped ? 1 : 0)} {gun.As<CCSWeaponBaseGun>().ZoomLevel}");
                     }
+                    controls.InjectUsercmd(shooter.Slot,1,30);
+                    lastBurstShot[seat] = ticks;
                 }
             }
             else if(frame!=lastFrame)
