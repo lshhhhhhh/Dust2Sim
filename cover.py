@@ -2,6 +2,9 @@
 import math
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
+
+from map_dust2 import SMOKE_RADIUS
 
 try:
     from _awpy import VisibilityChecker
@@ -42,16 +45,49 @@ def silhouette(start, target):
     return tuple(points)
 
 
+# Fit to the standing eye at the long crossing and the raised A-site boxes.
+# The visible plume can be wider than its opaque interior.
+SMOKE_CENTER_Z = 8.
+SMOKE_HALF_HEIGHT = 21.
+_Z_SCALE = SMOKE_RADIUS / SMOKE_HALF_HEIGHT
+
+
+class Smoke(NamedTuple):
+    """An immutable optical snapshot. The origin is the recorded ground landing."""
+    origin: tuple
+    radius: float
+
+    def eye_radius(self, floor_z):
+        dz = (floor_z + EYE - self.origin[2] - SMOKE_CENTER_Z) * _Z_SCALE
+        return math.sqrt(max(0., self.radius**2 - dz*dz))
+
+    def contains(self, feet):
+        dx, dy = feet[0]-self.origin[0], feet[1]-self.origin[1]
+        dz = (feet[2]+EYE-self.origin[2]-SMOKE_CENTER_Z)*_Z_SCALE
+        return self.radius > 0 and dx*dx + dy*dy + dz*dz <= self.radius**2
+
+    def blocks(self, start, end):
+        # Scale the vertical axis once, then test a finite 3D segment.
+        if self.radius <= 0:
+            return False
+        x, y, z = self.origin
+        a, b, c = start[0]-x, start[1]-y, (start[2]-z-SMOKE_CENTER_Z)*_Z_SCALE
+        dx, dy, dz = end[0]-start[0], end[1]-start[1], (end[2]-start[2])*_Z_SCALE
+        length = dx*dx + dy*dy + dz*dz
+        t = max(0., min(1., -(a*dx+b*dy+c*dz)/length)) if length else 0.
+        return (a+t*dx)**2 + (b+t*dy)**2 + (c+t*dz)**2 <= self.radius**2
+
+
 def crosses_smoke(start, end, center, radius):
-    direction = tuple(b-a for a,b in zip(start,end))
-    length = sum(d*d for d in direction)
-    at = max(0.,min(1.,sum((c-a)*d for c,a,d in zip(center,start,direction))/length)) if length else 0.
-    return sum((a+at*d-c)**2 for a,d,c in zip(start,direction,center)) <= radius*radius
+    """Compatibility helper for callers passing two floor positions."""
+    return Smoke(center, radius).blocks(eye(start), eye(end))
 
 
-def exposed(start, target, smoke_centers, radius):
-    # The league's optical envelope is calibrated in feet-to-feet coordinates.
-    # Sample map surfaces separately, at the heights of actual body parts.
-    if any(crosses_smoke(start,target,c,radius) for c in smoke_centers):
-        return ()
-    return silhouette(start,target)
+def exposed(start, target, clouds, radius=None):
+    points = silhouette(start, target)
+    if not clouds or not points:
+        return points
+    if radius is not None:  # Pre-1.1.4 callers supply uniform ground centers.
+        clouds = tuple(Smoke(c, radius) for c in clouds)
+    origin = eye(start)
+    return tuple(p for p in points if not any(c.blocks(origin, p) for c in clouds))

@@ -39,7 +39,8 @@ class ReplayStateTests(unittest.TestCase):
         self.assertNotIn("scoped", game.observe(7)["me"])
         self.assertNotIn("scoped_awp_ups", game.header()["movement"])
         self.assertNotIn("awp_hold_angle", game.header())
-        self.assertEqual(game.header()["rules_revision"], "1.1.3")
+        release = json.loads((Path(__file__).resolve().parents[1]/"release.json").read_bytes())
+        self.assertEqual(game.header()["rules_revision"], release["rules_revision"])
         for action in (["hold", 3498], ["move", 3498], ["switch"]):
             frame = game.step({7: dict(action=action)})
             self.assertNotIn("scoped", frame)

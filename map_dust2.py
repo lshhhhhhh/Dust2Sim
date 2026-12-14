@@ -177,13 +177,11 @@ def exposure_percent(observer, target):
     return 25*(1+((byte >> (2*(target%4))) & 3))
 
 
-# Optical envelope in radar units. Fire suppression is calibrated separately.
-SMOKE_RADIUS = 28
+# Widest horizontal semi-axis in radar units. Fire suppression is independent.
+SMOKE_RADIUS = 34
 
 
 def smoke_blocks(a,b,center):
-    p,q,c = XYZ[a], XYZ[b], XYZ[center]
-    delta = [v-u for u,v in zip(p,q)]
-    length = sum(v*v for v in delta)
-    f = max(0,min(1,sum((v-u)*d for u,v,d in zip(p,c,delta))/length)) if length else 0
-    return sum((u+f*d-v)**2 for u,d,v in zip(p,delta,c)) <= SMOKE_RADIUS**2
+    """Node-to-node sightline through one fully developed cloud."""
+    import cover
+    return cover.Smoke(XYZ[center], SMOKE_RADIUS).blocks(cover.eye(XYZ[a]), cover.eye(XYZ[b]))

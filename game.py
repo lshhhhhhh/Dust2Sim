@@ -210,11 +210,19 @@ class Game:
         self.move_units(units,moves)
         self.after_movement(orders)
         previous_site = self.site
+        # Award the single interaction after movement, casualties and interruptions.
+        # Holding use has priority. Resolve equal-tick starts by seat, never by kit.
+        owner = None
+        if previous_site is not None and not self.done:
+            eligible = (u for u in units if u["side"] == 1 and u["hp"]
+                        and orders.get(u["id"], ["wait"])[0] == "use"
+                        and self.site_for_unit(u) == previous_site)
+            owner = min(eligible, key=lambda u: (not u["progress"], u["id"]), default=None)
         for u in units:
             op = orders.get(u["id"], ["wait"])[0]
             site = self.site_for_unit(u)
             can_use = site and ((u["side"] == 0 and self.site is None and self.can_plant(u))
-                                or (u["side"] == 1 and previous_site == site))
+                                or u is owner)
             if u["hp"] and can_use and op == "use" and not self.done:
                 if u["progress"] == 0:
                     u["use_ticks"] = PLANT_TICKS if u["side"] == 0 else (

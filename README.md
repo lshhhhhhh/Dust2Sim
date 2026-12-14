@@ -6,9 +6,11 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
 
+**1.1.4** 将水平视野调整为 16:9 常规视角的 106.26°。烟幕从落地到散开有时间变化，站在高处的选手可能只露出部分身体。同时只有一人可以拆包，中断后进度清零。详见[脚本接口与回放字段](docs/protocol.md)。
+
 ## 跑第一局
 
-下载[Dust2Sim 1.1.3 源码包](https://github.com/lshhhhhhh/Dust2Sim/archive/refs/tags/v1.1.3.zip)并解压，或克隆本仓库。在项目根目录打开 Windows PowerShell，使用 Python 3.12 x64 运行以下命令。训练 Bot 只需要 Python 和地图数据，录制 DEM 时才需要 CS2 专服。
+从 [Dust2Sim 仓库](https://github.com/lshhhhhhh/Dust2Sim) 下载源码并解压，或克隆本仓库。需要复现指定比赛时，请按回放里的 `rules_revision` 选择[相应版本](docs/versions.md)。在项目根目录打开 Windows PowerShell，使用 Python 3.12 x64 运行以下命令。训练 Bot 只需要 Python 和地图数据，录制 DEM 时才需要 CS2 专服。
 
 ```powershell
 py -3.12 -m venv .venv

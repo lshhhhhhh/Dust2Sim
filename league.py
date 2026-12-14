@@ -5,7 +5,7 @@ import cover
 import c4_blast
 from team_buy import BUY_TICKS, TRANSFERABLE, shop_tick
 import lateral
-from map_dust2 import WALK_GOAL
+from map_dust2 import EDGES, WALK_GOAL
 import random
 from collections import Counter, defaultdict
 from functools import lru_cache
@@ -17,7 +17,7 @@ from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, 
 from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRICES, WEAPONS, magazine, HIT_LOCATIONS, bullet_damage, issue_ammo,
                      new_half, purchase, wallet)
 from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
-                       exposure_percent, smoke_blocks, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
+                       exposure_percent, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
 
 
 FLASH_TICKS = ticks(1.625)
@@ -40,6 +40,8 @@ def flash_seconds(distance, angle):
     strength = next(k for limit, k in FLASH_ANGLE_BANDS if angle <= limit)
     return max(0., (FLASH_BASE_SECONDS - FLASH_SECONDS_PER_UNIT * distance * 4.4) * strength)
 TURN_SPEED = 60
+# Match the 16:9 observer projection (focal length = 2/3 of screen height).
+HALF_FOV = math.degrees(math.atan(4 / 3))
 HE_TICKS = ticks(1.625)
 FIRE_TRAVEL_TICKS = ticks(1.171875)
 SMOKE_TRAVEL_TICKS = ticks(1.9765625)
@@ -67,6 +69,10 @@ def he_damage(distance):
     return 0
 FIRE_RADIUS = 28
 SMOKE_EXTINGUISH_RADIUS = 24
+# Decision ticks after detonation, fraction of the opaque semi-axes. Keep the
+# original entity lifetime and the native detonation clock independent.
+SMOKE_PROFILE = ((0, 0.), (2, 0.), (3, .45), (4, .8), (5, 1.),
+                 (99, 1.), (101, .8), (104, .4), (105, 0.), (SMOKE_TICKS, 0.))
 THROW_WINDUP = 6
 THROW_REDRAW = 1
 THROW_TO_GUN = 6
@@ -92,6 +98,31 @@ def bearing(source, target):
 
 def delta_angle(target, current):
     return (target-current+180) % 360-180
+
+
+def in_view(start, yaw, point):
+    dx, dy = point[0]-start[0], point[1]-start[1]
+    return not (dx or dy) or abs(delta_angle(math.degrees(math.atan2(dy, dx)), yaw)) <= HALF_FOV + 1e-9
+
+
+def smoke_radius(age):
+    if age < 0:
+        return 0.
+    for (a, lo), (b, hi) in zip(SMOKE_PROFILE, SMOKE_PROFILE[1:]):
+        if age <= b:
+            return SMOKE_RADIUS * (lo + (hi-lo) * (age-a)/(b-a))
+    return 0.
+
+
+@lru_cache(maxsize=512)
+def smoke_field(tick, layers):
+    """Same-site clouds are concentric. Keep the largest live envelope."""
+    field = []
+    for node, ends in layers:
+        radius = max(smoke_radius(tick + SMOKE_TICKS - end) for end in ends)
+        if radius > 0:
+            field.append((node, cover.Smoke(tuple(XYZ[node]), radius)))
+    return tuple(field)
 
 
 @lru_cache(maxsize=4096)
@@ -195,6 +226,8 @@ class LeagueGame(GroundGame, Game):
         self.flash_events = []
         self.next_flash = 0
         self.edge_markers = {}
+        self.smoke_overlaps = {}
+        self.at_boundary = False
         self.next_markers = {}
         self.exit_watches = {}
         self.hits = {}
@@ -229,13 +262,13 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.3", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.4", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
                     shop=dict(grenade_limits=GRENADE_LIMITS.copy(), total_grenades=TOTAL_GRENADES,
                               ordered_items=True, transferable=sorted(TRANSFERABLE)),
-                    aim_turn_deg_per_tick=TURN_SPEED,
+                    aim_turn_deg_per_tick=TURN_SPEED, horizontal_fov_deg=2*HALF_FOV,
                     fire_cycle_ms={k:w.cycle_ms for k,w in WEAPONS.items()},
                     timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,
                                 defuse_ticks=DEFUSE_TICKS, kit_defuse_ticks=KIT_DEFUSE_TICKS),
@@ -255,6 +288,8 @@ class LeagueGame(GroundGame, Game):
                                  travel_by_kind={**TRAVEL_TICKS,"flash":FLASH_TICKS},
                                  fire_radius=FIRE_RADIUS,fire_ticks=FIRE_TICKS,ct_fire_ticks=CT_FIRE_TICKS,
                                  smoke_ticks=SMOKE_TICKS,smoke_radius=SMOKE_RADIUS,smoke_spots=SMOKE_SPOTS.copy(),
+                                 smoke_profile=SMOKE_PROFILE, smoke_center_z=cover.SMOKE_CENTER_Z,
+                                 smoke_half_height=cover.SMOKE_HALF_HEIGHT,
                                  flash_full_ticks=ticks(FLASH_FULL_SECONDS),
                                  flash_effect_ticks=ticks(FLASH_EFFECT_SECONDS)),
                     weapons={k:w.names for k,w in WEAPONS.items()})
@@ -283,26 +318,48 @@ class LeagueGame(GroundGame, Game):
         return math.degrees(math.atan2(point[1]-y,point[0]-x))%360 if (point[0],point[1])!=(x,y) else u["yaw"]
 
     def angle_to(self, u, node):
-        if XY[u["pos"]] == XY[node]:
-            return 0
-        return abs(delta_angle(bearing(u["pos"], node), u["yaw"]))
+        return abs(delta_angle(self.point_heading(u,XYZ[node]), u["yaw"]))
+
+    def cloud_field(self, tick=None):
+        if not self.smoke:
+            return ()
+        if tick is None:
+            tick = self.turn + int(self.at_boundary)
+        return smoke_field(tick, tuple((n, (end, *self.smoke_overlaps.get(n, ())))
+                                       for n, end in self.smoke.items()))
+
+    def optical_smoke(self):
+        return tuple(cloud for _, cloud in self.cloud_field())
+
+    def visible(self, a, b):
+        return static_visible(a,b) and not any(
+            cloud.blocks(cover.eye(XYZ[a]), cover.eye(XYZ[b])) for _, cloud in self.cloud_field())
+
+    def node_in_view(self, u, node):
+        return u["blind_until"] <= self.turn and in_view(self.coordinate(u), u["yaw"], XYZ[node])
+
+    def clear_node(self, u, node, *, exclude=None):
+        origin = self.coordinate(u)
+        if tuple(origin) == tuple(XYZ[u["pos"]]):
+            if not static_visible(u["pos"], node):
+                return False
+        elif not cover.silhouette(tuple(origin), tuple(XYZ[node])):
+            return False
+        return not any(c.blocks(cover.eye(origin), cover.eye(XYZ[node]))
+                       for n,c in self.cloud_field() if n != exclude)
 
     def perceives(self, u, node):
-        return (u["blind_until"] <= self.turn and self.angle_to(u,node) <= 80
-                and self.visible(u["pos"], node))
+        return self.node_in_view(u, node) and self.clear_node(u, node)
 
     def player_points(self,u,v,*,ignore_smoke=False):
-        smoke = tuple(XYZ[n] for n in self.smoke) if not ignore_smoke else ()
-        return cover.exposed(tuple(self.coordinate(u)),tuple(self.coordinate(v)),smoke,SMOKE_RADIUS)
+        clouds = () if ignore_smoke else self.optical_smoke()
+        return cover.exposed(tuple(self.coordinate(u)),tuple(self.coordinate(v)),clouds)
 
     def sees_player(self,u,v):
         if u["blind_until"] > self.turn:
             return False
-        origin, target = self.coordinate(u), self.coordinate(v)
-        dx,dy = target[0]-origin[0],target[1]-origin[1]
-        if (dx or dy) and abs(delta_angle(math.degrees(math.atan2(dy,dx)),u["yaw"])) > 80:
-            return False
-        return bool(self.player_points(u,v))
+        return (in_view(self.coordinate(u), u["yaw"], self.coordinate(v))
+                and bool(self.player_points(u,v)))
 
     def state(self, side):
         state = super().state(side)
@@ -348,6 +405,9 @@ class LeagueGame(GroundGame, Game):
         for p in landed:
             n=p["node"]
             if p["kind"]=="smoke":
+                if n in self.smoke and tick < self.smoke[n] < tick+SMOKE_TICKS:
+                    older = self.smoke_overlaps.get(n, ())
+                    self.smoke_overlaps[n] = tuple(t for t in (*older, self.smoke[n]) if t > tick)
                 self.smoke[n]=tick+SMOKE_TICKS
         for p in landed:
             kind,owner,n=p["kind"],p["owner"],p["node"]
@@ -395,7 +455,18 @@ class LeagueGame(GroundGame, Game):
                 self.events.append(f"{uid} 号出局")
 
     def inside_smoke(self, node):
-        return any(math.dist(XYZ[node],XYZ[center]) <= SMOKE_RADIUS for center in self.smoke)
+        return any(c.contains(XYZ[node]) for _, c in self.cloud_field())
+
+    def exits_smoke(self, start, end):
+        # Stepping into a second cloud is not an exit. Nor is clearing in place.
+        if not self.smoke:
+            return False
+        field = self.cloud_field()
+        if not any(c.contains(start) for _, c in field) or any(c.contains(end) for _, c in field):
+            return False
+        following = self.cloud_field(self.turn+1)
+        return (any(c.contains(start) for _, c in following)
+                and not any(c.contains(end) for _, c in following))
 
     def visible_zones(self,u):
         if not u["hp"] or u["blind_until"]>self.turn:
@@ -405,14 +476,15 @@ class LeagueGame(GroundGame, Game):
         for p in self.airborne:
             if self.perceives(u,p["node"]):
                 zones.append(dict(kind="incoming_"+p["kind"],node=p["node"],until=p["lands"]))
-        for n,until in self.smoke.items():
-            if (self.angle_to(u,n)<=80 and static_visible(u["pos"],n)
-                    and not any(smoke_blocks(u["pos"],n,c) for c in self.smoke if c!=n)):
-                zones.append(dict(kind="smoke",node=n,until=until))
+        for n,cloud in self.cloud_field():
+            if self.node_in_view(u,n) and self.clear_node(u,n,exclude=n):
+                zones.append(dict(kind="smoke",node=n,until=self.smoke[n],
+                                  eye_radius=cloud.eye_radius(XYZ[n][2])))
         return zones
 
     def smoke_cues(self, observer):
-        if not self.edge_markers or not observer["hp"] or self.inside_smoke(observer["pos"]):
+        if (not self.edge_markers or not observer["hp"] or
+                any(c.contains(self.coordinate(observer)) for _,c in self.cloud_field())):
             return []
         return sorted({node for uid,node in self.edge_markers.items()
                        if self.units[uid]["side"] != observer["side"] and self.perceives(observer,node)})
@@ -434,7 +506,11 @@ class LeagueGame(GroundGame, Game):
         self.resolve_area_items()
         # Movement is committed at the decision boundary. A new contact here
         # gets one reaction at the boundary, never a retroactive 200 ms burst.
-        self.fire_window(self.reactive_targets(), TICK_MS, TICK_MS+1)
+        self.at_boundary = True
+        try:
+            self.fire_window(self.reactive_targets(), TICK_MS, TICK_MS+1)
+        finally:
+            self.at_boundary = False
         self.edge_markers = {i:n for i,n in self.next_markers.items() if self.units[i]["hp"]}
         for ct in self.units[5:]:
             if not ct["hp"] and ct["defuse_kit"]:
@@ -645,14 +721,14 @@ class LeagueGame(GroundGame, Game):
                 heading = args[0]
             elif op == "hold":
                 self.aim_nodes[uid] = args[0]
-                heading = bearing(pos,args[0])
+                heading = self.point_heading(u, XYZ[args[0]])
                 if (pos != args[0] and u["speed"] == 0 and gun_ready_at(u) <= self.turn
                         and u["ammo"][u["gun"]] and self.perceives(u,args[0])
                         and self.covers_angle(u, u["yaw"], args[0])):
                     self.angle_watches[uid] = (heading,args[0])
             elif op == "watch_exit" and args[0] in self.smoke_cues(u):
                 self.aim_nodes[uid] = args[0]
-                heading = bearing(pos,args[0])
+                heading = self.point_heading(u, XYZ[args[0]])
                 if gun_ready_at(u) <= self.turn and u["ammo"][u["gun"]]:
                     self.exit_watches[uid] = args[0]
             elif op in ("strafe","walk") and len(args)==2:
@@ -660,14 +736,18 @@ class LeagueGame(GroundGame, Game):
                 self.moving_preaim[uid] = focus
                 if XY[focus] != XY[pos]:
                     self.aim_nodes[uid] = focus
-                    heading = bearing(pos,focus)
+                    heading = self.point_heading(u, XYZ[focus])
                 if op=="walk":
                     self.walking.add(uid)
                 orders[uid] = ["move",goal]
             elif op in ("move","walk") and len(args) == 1 and 0 <= args[0] < len(XY):
                 next_node = advance(pos,args[0])
-                if next_node != pos:
-                    heading = bearing(pos,next_node)
+                # A single adjacent adjustment after deliberate pre-aim moves
+                # the feet first. The automatic heading resumes on the next
+                # move; explicit look/hold/focus requests always take priority.
+                adjusting = self.gaze_nodes[uid] is not None and args[0] in EDGES[pos]
+                if next_node != pos and not adjusting:
+                    heading = self.point_heading(u, XYZ[next_node])
                 if op == "walk":
                     self.walking.add(uid)
                     orders[uid] = ["move",args[0]]
@@ -707,25 +787,25 @@ class LeagueGame(GroundGame, Game):
                 and uid not in visible_ids and math.dist(XYZ[node],XYZ[listener["pos"]]) <= FOOTSTEP_RADIUS]
 
     def covers_angle(self, actor, heading, node):
-        distance = math.dist(XY[actor["pos"]],XY[node])
+        distance = math.dist(self.coordinate(actor)[:2],XY[node])
         width = math.degrees(math.atan2(PLAYER_RADIUS,distance))
-        return abs(delta_angle(bearing(actor["pos"],node),heading)) <= width
+        return abs(delta_angle(self.point_heading(actor,XYZ[node]),heading)) <= width
 
     def angle_targets(self):
         for uid,(heading,aim_node) in list(self.angle_watches.items()):
             actor = self.units[uid]
             if not actor["hp"]:
                 continue
-            origin = actor["pos"]
-            aim_distance = math.dist(XY[origin],XY[aim_node])
+            origin = self.coordinate(actor)
+            aim_distance = math.dist(origin[:2],XY[aim_node])
             if not aim_distance:
                 continue
-            slope = (XYZ[aim_node][2]-XYZ[origin][2])/aim_distance
+            slope = (XYZ[aim_node][2]-origin[2])/aim_distance
             targets = (v for v in self.units if v["side"] != actor["side"] and v["hp"]
                        and self.sees_player(actor,v) and abs(delta_angle(self.point_heading(actor,self.coordinate(v)),heading)) <= math.degrees(math.atan2(PLAYER_RADIUS,math.dist(self.coordinate(actor)[:2],self.coordinate(v)[:2])))
                        and abs(self.coordinate(v)[2]-self.coordinate(actor)[2]
                                -slope*math.dist(self.coordinate(actor)[:2],self.coordinate(v)[:2])) <= PLAYER_RADIUS)
-            target = min(targets,key=lambda v: math.dist(XYZ[actor["pos"]],XYZ[v["pos"]]),default=None)
+            target = min(targets,key=lambda v: math.dist(origin,self.coordinate(v)),default=None)
             if target is not None:
                 del self.angle_watches[uid]
                 yield uid, target["id"], None, "架枪"
@@ -733,9 +813,8 @@ class LeagueGame(GroundGame, Game):
     def pauses_at_smoke(self,unit,destination):
         uid,origin=unit["id"],unit["pos"]
         return (self.smoke and destination != origin and self.edge_markers.get(uid) != destination
-                and self.angle_to(unit,destination) <= 60 and not self.inside_smoke(destination)
-                and any(until > self.turn+1 and math.dist(XYZ[origin],XYZ[c]) <= SMOKE_RADIUS
-                        for c,until in self.smoke.items()))
+                and in_view(self.coordinate(unit),unit["yaw"],XYZ[destination])
+                and self.exits_smoke(self.coordinate(unit), XYZ[destination]))
 
     def move_units(self, units, moves):
         self.ground_step(units,moves)
@@ -747,11 +826,11 @@ class LeagueGame(GroundGame, Game):
                 u["yaw"]=(start+max(-TURN_SPEED,min(TURN_SPEED,delta)))%360
 
     def can_aim_at_sound(self, u, node):
+        if not self.node_in_view(u,node):
+            return False
         if isinstance(self.rails[u["id"]],lateral.Offset) or self.off_guide(u):
-            return (u["blind_until"]<=self.turn and abs(delta_angle(self.point_heading(u,XYZ[node]),u["yaw"]))<=80
-                    and cover.clear(cover.eye(self.coordinate(u)),cover.eye(XYZ[node])))
-        return (u["blind_until"] <= self.turn and self.angle_to(u,node) <= 80
-                and static_visible(u["pos"],node))
+            return cover.clear(cover.eye(self.coordinate(u)),cover.eye(XYZ[node]))
+        return static_visible(u["pos"],node)
 
     def heard_defuses(self, listener):
         if not listener["hp"]:
@@ -994,6 +1073,9 @@ class LeagueGame(GroundGame, Game):
                 self.events.append(f"{label} · {uid} 号 → {victim['id']} 号，−{hp} HP")
 
     def end_tick(self):
+        for n in tuple(self.smoke_overlaps):
+            if n not in self.smoke or self.smoke_overlaps[n][-1] <= self.turn:
+                del self.smoke_overlaps[n]
         self.release_throws()
         if self.site:
             for sounds in self.defuse_sounds:
@@ -1024,7 +1106,7 @@ class LeagueGame(GroundGame, Game):
             for u in self.units:
                 if not u["hp"] or math.dist(XYZ[u["pos"]],XYZ[node]) > EFFECT_RADIUS:
                     continue
-                if not self.visible(u["pos"],node):
+                if not self.clear_node(u,node):
                     continue
                 effect = flash_seconds(math.dist(XYZ[u["pos"]],XYZ[node]), self.angle_to(u,node))
                 if not effect:
@@ -1077,7 +1159,9 @@ class LeagueGame(GroundGame, Game):
 
     def frame(self):
         nodes=getattr(self,"aim_nodes",[None]*len(self.units))
+        radii = {n: round(c.eye_radius(XYZ[n][2]), 4) for n,c in self.cloud_field()}
         return dict(super().frame(), units=[[*self.coords[u["id"]][:2], u["hp"],u["progress"],u["pos"]] for u in self.units],
+                    smoke_eye_radii=[radii.get(n, 0.) for n in self.smoke],
                     ground_z=[p[2] for p in self.coords], lateral_moves=[lateral.status(p,self.relative_moves.get(i)) for i,p in enumerate(self.rails)],ground_mid=self.midpoint, ground_steps=self.ground_samples,
                     sampled_motion=self.sampled_motion,
                     shot_floor=self.shot_floor, shot_points=self.shot_points, shot_motion=self.shot_motion, moving_preaim=list(self.moving_preaim), aim=[[self.start_yaw[i] if self.turn>BUY_TICKS else u["yaw"],u["yaw"],nodes[i]]

@@ -1,0 +1,194 @@
+"""Projection, sightlines, time-dependent smoke and the recorded decision clock."""
+import math
+import unittest
+
+import cover
+from game import SMOKE_TICKS
+from league import HALF_FOV, TURN_SPEED, bearing, delta_angle, in_view, smoke_radius
+from map_dust2 import SMOKE_RADIUS, XYZ, smoke_blocks
+from native.smoke_cues import native_smoke_cues
+from seats import SeatGame
+from team_buy import BUY_TICKS
+
+
+class VisionTests(unittest.TestCase):
+    def setUp(self):
+        g = self.g = SeatGame(10, 47)
+        for _ in range(BUY_TICKS):
+            g.step({})
+        self.u, self.v = g.units[0], g.units[5]
+        self.place(3977, 9479)
+
+    def place(self, a, b):
+        self.u.update(pos=a, yaw=bearing(a,b))
+        self.v.update(pos=b)
+        self.g.coordinate(self.u)
+        self.g.coordinate(self.v)
+
+    def contacts(self):
+        return [p for p in self.g.observe(0)["contacts"] if p["id"] == 5]
+
+    def test_screen_edges_and_yaw_wrap(self):
+        # 1920x1080, focal length 720. Both edge pixels are inside.
+        self.assertAlmostEqual(self.g.header()["horizontal_fov_deg"], 106.260204708)
+        for sign in (-1,1):
+            self.assertTrue(in_view((0,0),360,(720,sign*960)))
+            self.assertFalse(in_view((0,0),0,(720,sign*961)))
+        self.assertTrue(in_view((0,0),359,(10,1)))
+        self.assertTrue(in_view((1,1),190,(1,1)))
+
+    def test_commands_cannot_target_something_only_the_old_view_saw(self):
+        g, u, v = self.g, self.u, self.v
+        yaw = u["yaw"]
+        u["yaw"] = yaw + HALF_FOV
+        self.assertTrue(self.contacts())
+        self.assertTrue(g.perceives(u,v["pos"]))
+        u["yaw"] = yaw + 65
+        g.footstep_nodes[5] = v["pos"]
+        g.edge_markers[5] = v["pos"]
+        g.defuse_sounds[0][5] = (v["pos"], g.turn+4)
+        self.assertFalse(self.contacts())
+        self.assertFalse(g.perceives(u,v["pos"]))
+        self.assertFalse(g.smoke_cues(u))
+        self.assertFalse(g.can_target(u,v))
+        obs = g.observe(0)
+        self.assertEqual(obs["defuse_sounds"][0]["hit_pct"], 0)
+        self.assertEqual(obs["footsteps"][0]["id"], 5)
+        f = g.step({0:dict(action=["shoot",5])})
+        self.assertFalse(f["shots"])
+        self.assertEqual(f["aim"][0][:2], [yaw+65,(yaw+65)%360])
+
+    def test_location_observations_and_sound_use_the_same_direction(self):
+        g, u, v = self.g, self.u, self.v
+        n = v["pos"]
+        g.smoke[n] = g.turn + 90
+        g.defuse_sounds[0][5] = (n,g.turn+3)
+        self.assertFalse(g.sees_player(u,v))
+        self.assertEqual(self.contacts()[0]["source"], "defuse_sound")
+        self.assertEqual(g.visible_zones(u)[0]["node"], n)
+        u["yaw"] += 54
+        self.assertFalse(g.visible_zones(u))
+        self.assertFalse(g.can_aim_at_sound(u,n))
+        u["yaw"] -= 54
+        u["blind_until"] = g.turn + 1
+        self.assertFalse(g.visible_zones(u))
+        self.assertFalse(self.contacts())
+
+    def test_history_does_not_track_an_offscreen_or_obscured_contact(self):
+        g, u, v = self.g, self.u, self.v
+        g.shot_clock = 5000
+        heading = u["yaw"]
+        for gap, cloud, expected in ((65,False,"unheld_new"), (0,True,"held_new"),
+                                     (0,False,"held_tracked")):
+            u["yaw"] = heading + gap
+            g.smoke = {9479:g.turn+90} if cloud else {}
+            people = [(g.coordinate(p), p["yaw"], True, False) for p in g.units]
+            g.view_samples.clear()
+            for t in (4800,4900):
+                g.view_samples.append((t, people, g.optical_smoke()))
+            g.smoke.clear()
+            self.assertEqual(g.shot_angles(u,v,"history")[0], expected)
+
+    def test_map2_r18_adjustment_after_preaim(self):
+        g = self.g
+        u = g.units[1]
+        u.update(pos=1980, yaw=49.868715)
+        g.coordinate(u)
+        g.coords[1] = (826.032684,121.934883,XYZ[1980][2])
+        g.gaze_nodes[1] = 5076
+        first = g.step({1:dict(action=["move",9898])})
+        a,b,_ = first["aim"][1]
+        self.assertEqual(a,b)
+        self.assertIsNone(g.gaze_nodes[1])
+        second = g.step({1:dict(action=["move","right",22,5145])})
+        c,d,n = second["aim"][1]
+        self.assertEqual((b,n), (c,5145))
+        self.assertLess(delta_angle(d,c), 0)
+        self.assertLessEqual(abs(delta_angle(d,c)), TURN_SPEED+1e-9)
+        third = g.step({1:dict(action=["look",90])})
+        self.assertAlmostEqual(delta_angle(third["aim"][1][1],d), TURN_SPEED)
+
+    def test_map2_r14_first_person_in_smoke_at_29_units(self):
+        self.place(1053,5183)
+        g = self.g
+        g.coords[0] = (860.956134,425.932397,.26273)
+        self.u["yaw"] = 266.791949
+        self.assertTrue(self.contacts())
+        self.assertAlmostEqual(math.dist(g.coords[0], XYZ[7935]), 29.32, places=2)
+        g.smoke[7935] = g.turn + SMOKE_TICKS - 43
+        self.assertFalse(self.contacts())
+        self.assertFalse(g.can_target(self.u,self.v))
+        self.assertFalse(g.perceives(self.u,5183))
+        self.assertFalse(g.step({0:dict(action=["shoot",5])})["shots"])
+
+    def test_raised_head_and_hidden_neighbors(self):
+        # Recorded map samples, including a player standing above the plume.
+        g = self.g
+        g.smoke = dict.fromkeys([9898,9634,4769,5076], g.turn+80)
+        self.assertEqual(self.contacts()[0]["exposure"], 25)
+        self.assertEqual(g.player_points(self.u,self.v), (cover.eye(XYZ[9479]),))
+        self.assertFalse(smoke_blocks(3977,9479,4769))
+        self.place(8318,9435)
+        self.assertFalse(self.contacts())
+        self.assertTrue(smoke_blocks(8318,9435,4769))
+        del g.smoke[9898]
+        self.place(4782,10022)
+        self.assertFalse(self.contacts())
+        self.place(4782,9654)
+        g.smoke = {5076:g.turn+80}
+        self.assertTrue(self.contacts())
+
+    def test_footprint_and_finite_rays(self):
+        c = cover.Smoke((10,20,3), SMOKE_RADIUS)
+        r = c.eye_radius(3)
+        self.assertGreater(r,29.32)
+        self.assertLess(r,34)
+        p, q = (10+r-.01,20,3), (10+r+.01,20,3)
+        self.assertTrue(c.contains(p))
+        self.assertFalse(c.contains(q))
+        self.assertFalse(c.blocks(cover.eye(q),cover.eye((100,20,3))))
+        self.assertTrue(c.blocks(cover.eye(p),cover.eye(p)))
+        self.assertTrue(c.blocks(cover.eye(q),cover.eye((-100,20,3))))
+        self.assertFalse(c.blocks((80,20,60),(-80,20,60)))
+
+    def test_map2_r18_bloom_fade_and_native_clock(self):
+        g = self.g
+        node = 9847
+        frames = [g.frame()]
+        g.airborne = [dict(kind=k,owner=0,node=node,lands=g.turn+1) for k in ("fire","smoke")]
+        frames.append(g.step({}))
+        self.assertFalse(g.fires)
+        self.assertIn("extinguish", [e["kind"] for e in frames[1]["area_events"]])
+        for _ in range(SMOKE_TICKS):
+            frames.append(g.step({}))
+        self.assertEqual(frames[-1]["smoke"], [])
+        self.assertEqual(frames[-1]["smoke_eye_radii"], [])
+        r = [f["smoke_eye_radii"][0] for f in frames[1:-1]]
+        self.assertEqual(r[:3],[0.,0.,0.])
+        self.assertTrue(0 < r[3] < r[4] < r[5] == r[98])
+        self.assertTrue(r[98] > r[100] > r[102] > 0)
+        self.assertEqual(r[105:], [0.]*5)
+        cue, = native_smoke_cues(frames, XYZ)
+        self.assertEqual((cue[0],cue[4]), (64//5,round(111*64/5)))
+
+    def test_map1_r15_eye_inside_until_last_fade_step(self):
+        # The original POV is still obscured at 66.2 s and clear at 66.4 s.
+        start = (815.525541,164.482720,21.849310)
+        target = (825.455034,157.246718,21.905958)
+        cloud = cover.Smoke(XYZ[9654], smoke_radius(104))
+        self.assertTrue(cover.silhouette(start,target))
+        self.assertFalse(cover.exposed(start,target,[cloud]))
+        self.assertEqual(smoke_radius(105), 0)
+
+    def test_refresh_and_overlapping_exits(self):
+        g = self.g
+        node = 9847
+        g.smoke[node] = g.turn + 70
+        for _ in range(2):
+            g.airborne = [dict(kind="smoke",owner=0,node=node,lands=g.turn+1)]
+            g.step({})
+            self.assertEqual(g.optical_smoke()[0].radius, SMOKE_RADIUS)
+        self.assertTrue(g.exits_smoke(XYZ[node], XYZ[9479]))
+        g.smoke[9479] = g.turn + 70
+        self.assertFalse(g.exits_smoke(XYZ[node],XYZ[9479]))
+        self.assertEqual(smoke_radius(SMOKE_TICKS), 0)

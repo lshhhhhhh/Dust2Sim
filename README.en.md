@@ -6,9 +6,11 @@ Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in P
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
+**1.1.4** uses a 106.26° horizontal field of view for a standard 16:9 camera. Smoke expands and fades, and it can obscure individual parts of a player. Only one defender can make defuse progress at a time. A replacement starts at zero. See the [protocol and replay fields](docs/protocol.md).
+
 ## Run your first round
 
-Unpack the [Dust2Sim 1.1.3 source ZIP](https://github.com/lshhhhhhh/Dust2Sim/archive/refs/tags/v1.1.3.zip) or clone this repository. Open Windows PowerShell in the project root and use 64-bit Python 3.12. You can train bots with Python and the map data alone. Recording a DEM also requires a local CS2 server.
+Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. You can train bots with Python and the map data alone. Recording a DEM also requires a local CS2 server.
 
 ```powershell
 py -3.12 -m venv .venv

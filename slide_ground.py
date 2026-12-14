@@ -6,7 +6,7 @@ import lateral
 import ramp_ground
 from bodies import SCALE
 from locomotion import ACCELERATE, FRICTION, STOP_SPEED, STEP_MS, Rail
-from map_dust2 import EDGES, JUMP_STEPS, SMOKE_RADIUS, XYZ
+from map_dust2 import EDGES, JUMP_STEPS, XYZ
 
 DT = STEP_MS/1000
 
@@ -160,13 +160,10 @@ def resolve(game,states,plans,starts,ends,alive,moves,maximum):
             cap = maximum[i]*(lateral.WALK_RATIO if i in game.walking else 1.)
             ends[i],free[i] = steer(starts[i],states[i],plans[i],game.relative_moves.get(i),
                                     moves.get(i),game.slide_velocity.get(i,(0.,0.)),maximum[i],cap,surface(i))
-        if i in free and i not in game.edge_markers and ends[i]!=starts[i]:
-            for cloud,until in game.smoke.items():
-                if until>game.turn+1 and math.dist(starts[i],XYZ[cloud])<=SMOKE_RADIUS<math.dist(ends[i],XYZ[cloud]):
-                    n=states[i].node
-                    game.next_markers[i]=min((n,*EDGES[n]),key=lambda j:math.dist(XYZ[j],ends[i]))
-                    ends[i],free[i]=starts[i],(0.,0.)
-                    break
+        if i in free and i not in game.edge_markers and ends[i]!=starts[i] and game.exits_smoke(starts[i],ends[i]):
+            n=states[i].node
+            game.next_markers[i]=min((n,*EDGES[n]),key=lambda j:math.dist(XYZ[j],ends[i]))
+            ends[i],free[i]=starts[i],(0.,0.)
     def allow(i,p,q):
         # A collinear, shortened step has already passed the route's hull checks.
         line = tuple(b-a for a,b in zip(starts[i],ends[i]))

@@ -19,7 +19,7 @@ import cover
 import league
 from game import distance2
 from loadout import WEAPONS
-from map_dust2 import XY, XYZ, exposure_percent
+from map_dust2 import XY, exposure_percent
 
 FEATURES = ("intercept", "distance", "shooter_speed", "target_speed", "cover",
             "recent_yaw", "followup", "early_yaw", "held", "tracked")
@@ -77,7 +77,7 @@ def with_pro_aim(base):
                     yaw = (start + max(-max_turn, min(max_turn, diff))) % 360
                     blind = max(u["blind_until"], u["flash_fade_until"]) > self.turn
                     units.append((tuple(self.coordinate(u)), yaw, u["hp"] > 0, blind))
-                frame = (self.shot_clock, units, tuple(XYZ[n] for n in self.smoke))
+                frame = (self.shot_clock, units, self.optical_smoke())
                 if self.view_samples and self.view_samples[-1][0] == self.shot_clock:
                     self.view_samples.pop()
                 self.view_samples.append(frame)
@@ -128,8 +128,8 @@ def with_pro_aim(base):
                 if not alive or not up:
                     return "unknown", recent, early
                 aligned.append(yaw_error(pos, yaw, self.coordinate(v)) <= 5)
-                tracked.append(not blind and yaw_error(pos, yaw, prev) <= 80 and
-                               bool(cover.exposed(pos, prev, clouds, league.SMOKE_RADIUS)))
+                tracked.append(not blind and league.in_view(pos, yaw, prev) and
+                               bool(cover.exposed(pos, prev, clouds)))
             context = ("held" if all(aligned) else "unheld") + ("_tracked" if any(tracked) else "_new")
             return context, recent, early
 

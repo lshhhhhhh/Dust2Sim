@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 from bodies import HEIGHT, WIDTH, SCALE, paths_clash
 from loadout import WEAPONS
-from map_dust2 import SMOKE_RADIUS, AIR_NEXT, EDGES, JUMP_STEPS, JUMP_TAKEOFF, XYZ, routing
+from map_dust2 import AIR_NEXT, EDGES, JUMP_STEPS, JUMP_TAKEOFF, XYZ, routing
 
 
 RUN_SPEED = {"pistol": (240,240), "smg": (240,240), "rifle": (215,225), "awp": (200,200)}
@@ -427,14 +427,11 @@ class GroundGame:
                         self.blocked.add(i)
                 plans[i]=micro if micro is not None else advance(state,goal,limit,cap,detour,can_launch)
                 ends[i]=plans[i].point()
-                if micro is not None and self.smoke and i not in self.edge_markers:
+                if micro is not None and i not in self.edge_markers and self.exits_smoke(starts[i], ends[i]):
                     # Hold the player on the near side for one decision at a live smoke boundary.
-                    for cloud,until in self.smoke.items():
-                        if until>self.turn+1 and math.dist(starts[i],XYZ[cloud])<=SMOKE_RADIUS<math.dist(ends[i],XYZ[cloud]):
-                            self.next_markers[i]=min((state.node,*EDGES[state.node]),key=lambda n:math.dist(XYZ[n],ends[i]))
-                            plans[i]=state.stopped()
-                            ends[i]=starts[i]
-                            break
+                    self.next_markers[i]=min((state.node,*EDGES[state.node]),key=lambda n:math.dist(XYZ[n],ends[i]))
+                    plans[i]=state.stopped()
+                    ends[i]=starts[i]
             slide_ground.resolve(self,states,plans,starts,ends,alive,moves,maximum)
             # Node transitions happen halfway through a traversal. Record the
             # true sub-tick onset so a replay never treats a step as a jump.
