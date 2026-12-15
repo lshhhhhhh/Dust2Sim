@@ -16,7 +16,11 @@ import math
 from pathlib import Path
 
 import cover
+import shot_profile
 import league
+import target_clock
+import tracking_state
+import item_state
 from game import distance2
 from loadout import WEAPONS
 from map_dust2 import XY, exposure_percent
@@ -28,6 +32,15 @@ ARTIFACT = json.loads((Path(__file__).with_name("pro_aim_models.json")).read_tex
 if ARTIFACT["format"] != "dust-pro-seven-angle-1" or tuple(ARTIFACT["features"]) != FEATURES:
     raise ValueError("Unknown shot model")
 MODELS = ARTIFACT["models"]
+RECOVERY = json.loads(Path(__file__).with_name("item_state.json").read_bytes())
+item_state.check(RECOVERY,set(MODELS)-{"AWP"})
+TRACKER = json.loads(Path(__file__).with_name("tracking.json").read_bytes())
+TIMING = json.loads(Path(__file__).with_name("aim_timing.json").read_bytes())
+PROFILE = json.loads(Path(__file__).with_name("accuracy_profiles.json").read_bytes())
+if (PROFILE["format"] != 1 or set(PROFILE["profiles"]) != set(MODELS) - {"AWP"}
+        or any(len(curve) != PROFILE["last_index"] or any(len(row) != 4 or
+            not all(map(math.isfinite, row)) for row in curve) for curve in PROFILE["profiles"].values())):
+    raise ValueError("Invalid per-shot profile")
 for _m in MODELS.values():
     if len(_m["coefficients"]) != WIDTH[_m["kind"]] or not all(map(math.isfinite, _m["coefficients"])):
         raise ValueError("Invalid shot model coefficients")
@@ -54,11 +67,28 @@ def yaw_error(origin, yaw, target):
     return abs(league.delta_angle(heading, yaw))
 
 
+class ItemSequence(shot_profile.Sequence):
+    """The camera tracks a contact. The item separately retains elapsed game time."""
+    def __init__(self,limit):
+        super().__init__(limit)
+        self.ledger=item_state.Ledger(RECOVERY)
+
+    def commit(self,key,now,target):
+        # Canonical Dust2Sim slots 0..4 and 5..9 are assigned by side each round.
+        name=WEAPONS[key[1]].names[key[0]//5]
+        self.ledger.commit(key,name,now)
+        super().commit(key,now,target)
+
+
 def with_pro_aim(base):
     class ProAim(base):
         def __init__(self, *args, **kwargs):
-            self.view_samples = deque(maxlen=20)
+            self.view_samples = deque(maxlen=45)
+            seed=args[1] if len(args)>1 else kwargs["seed"]
+            self.tracker=tracking_state.Tracker(TRACKER,seed)
+            self.aim_clock = target_clock.Clock(TIMING)
             self.last_fire = {}
+            self.sequence = ItemSequence(PROFILE["reset_ms"])
             self.shot_clock = 0
             super().__init__(*args, **kwargs)
 
@@ -112,7 +142,7 @@ def with_pro_aim(base):
                 target = self.coordinate(v) if anticipate else blend(v0[0], v1[0])
                 return yaw_error(source, yaw, target)
             recent = gap_at(31.25, False)
-            if now - self.last_fire.get((u["id"], u["gun"]), -10000) <= 250:
+            if now - self.last_fire.get((u["id"], u["gun"]), -10000) <= PROFILE["reset_ms"]:
                 return "followup", recent, None
             early = gap_at(203.125, True)
             if kind != "history":
@@ -133,14 +163,64 @@ def with_pro_aim(base):
             context = ("held" if all(aligned) else "unheld") + ("_tracked" if any(tracked) else "_new")
             return context, recent, early
 
+        def recovery_state(self, u):
+            now=max(self.turn*league.TICK_MS,self.shot_clock)
+            key=u["id"],u["gun"]
+            return self.sequence.ledger.read(key,self.model_name(u),now)
+
+        def item_offsets(self,u,distance):
+            return item_state.modifier(RECOVERY["model"],self.model_name(u),
+                                       self.recovery_state(u),distance)
+
+        def shot_state(self, u, v):
+            # The original integer label remains for the camera fit only.
+            now = max(self.turn * league.TICK_MS, self.shot_clock)
+            return self.sequence.read((u["id"], u["gun"]), now, v["id"])
+
+        def shot_locations(self, u, first, *, ignore_smoke=False):
+            old = super().shot_locations(u, first, ignore_smoke=ignore_smoke)
+            if not TIMING["apply_profile"] or ignore_smoke or u["side"] == first["side"]:
+                return old
+            d = math.sqrt(distance2(self.coordinate(u), self.coordinate(first))) * cover.SCALE
+            return shot_profile.weights(old, self.item_offsets(u,d)[1])
+
         def fire_bullet(self, u, v, damage, *, steadiness=None):
-            fired = super().fire_bullet(u, v, damage, steadiness=steadiness)
+            self.tracker.start()
+            fired=False
+            try:
+                fired=super().fire_bullet(u,v,damage,steadiness=steadiness)
+            finally:
+                self.tracker.finish(u["id"],fired)
             if fired:
-                self.last_fire[u["id"], u["gun"]] = self.shot_clock
+                key = u["id"], u["gun"]
+                self.last_fire[key] = self.shot_clock
+                self.sequence.commit(key, self.shot_clock, self.shots[-1][1])
+                self.aim_clock.mark(u["id"],v["id"],self.shot_clock,
+                    u["side"]!=v["side"] and u["gun"]!="awp" and self.sees_player(u,v))
             return fired
 
-        def adjusted(self, model, u, steadiness, d2, ups, exposure, angles):
-            p = probability(model, math.sqrt(d2) * cover.SCALE, u["speed_ups"], ups, exposure / 25, *angles)
+        def adjusted(self, model, u, steadiness, d2, ups, exposure, angles, *, visible=None):
+            distance = math.sqrt(d2) * cover.SCALE
+            offset = 0.
+            if TIMING["apply_profile"] and visible is not None:
+                name = self.model_name(u)
+                number, depth = self.shot_state(u, visible)
+                context, gap, prior = angles
+                gap = shot_profile.tracking_gap(PROFILE, name, depth, distance, gap)
+                angles = context, gap, prior
+                offset = self.item_offsets(u,distance)[0]
+            p = probability(model, distance, u["speed_ups"], ups, exposure / 25, *angles)
+            if TIMING["apply_profile"] and visible is not None and name!="AWP" and gap is not None:
+                bins=TIMING["residual"][2*(min(number,3)-1)+int(distance>748)]
+                bins=self.tracker.values(self.view_samples,self.shot_clock,u["id"],visible["id"],
+                                         u["gun"],number,distance,bins)
+                def expected(v):
+                    error=max(gap,math.degrees(math.atan2(v,distance)))
+                    raw=probability(model,distance,u["speed_ups"],ups,exposure/25,context,error,prior)
+                    return shot_profile.adjust(raw,offset)
+                p=math.fsum(expected(v) for v in bins)/len(bins)
+            else:
+                p=shot_profile.adjust(p,offset)
             # Professional samples exclude flash; radio and other explicit relative penalties belong to the game.
             if steadiness is not None:
                 p *= min(1., steadiness / max(1, u["steadiness"]))
@@ -158,7 +238,7 @@ def with_pro_aim(base):
             if old <= 0 or model is None or u["side"] == v["side"]:
                 return old
             angles = ("unknown", None, None) if ignore_smoke else self.shot_angles(u, v, model["kind"])
-            p = self.adjusted(model, u, steadiness, d2, v["speed_ups"], exposure, angles)
+            p = self.adjusted(model, u, steadiness, d2, v["speed_ups"], exposure, angles, visible=None if ignore_smoke else v)
             return min(old, p) if ignore_smoke else p
 
         def chance_at_node(self, u, node, speed, steadiness=None, *, exposure=None, distance=None):

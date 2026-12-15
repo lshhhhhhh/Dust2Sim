@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 from record_demo import verify_hitgroups
-from scope_tape import audit_scopes, scope_track
+from scope_tape import audit_scopes, scope_track, uses_auto_zoom
 
 
 def snapshot(t, active, shot=None):
@@ -13,6 +13,12 @@ def snapshot(t, active, shot=None):
 
 
 class ScopeTrackTests(unittest.TestCase):
+    def test_replay_revision_compatibility(self):
+        for revision in ("1.1.3", "1.1.4", "1.1.4-recovery-index", "1.1.5"):
+            self.assertTrue(uses_auto_zoom({"rules_revision": revision}))
+        for revision in ("1.1.2", "1.1.4-unknown", None):
+            self.assertFalse(uses_auto_zoom({"rules_revision": revision}))
+
     def test_no_implicit_zoom_even_for_two_consecutive_shots(self):
         frames = [snapshot(0, False), snapshot(1, False, False), snapshot(2, False, False)]
         clip = [dict(fire=[[t, 7, 3, "weapon_awp"]]) for t in (1, 12)] + [{}]

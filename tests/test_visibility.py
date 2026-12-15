@@ -5,7 +5,7 @@ import unittest
 import cover
 from game import SMOKE_TICKS
 from league import HALF_FOV, TURN_SPEED, bearing, delta_angle, in_view, smoke_radius
-from map_dust2 import SMOKE_RADIUS, XYZ, smoke_blocks
+from map_dust2 import SMOKE_RADIUS, SMOKE_SPOTS, XYZ, smoke_blocks, smoke_landing
 from native.smoke_cues import native_smoke_cues
 from seats import SeatGame
 from team_buy import BUY_TICKS
@@ -150,6 +150,23 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(c.blocks(cover.eye(p),cover.eye(p)))
         self.assertTrue(c.blocks(cover.eye(q),cover.eye((-100,20,3))))
         self.assertFalse(c.blocks((80,20,60),(-80,20,60)))
+
+    def test_short_smoke_lands_on_floor_in_referee_and_native_cue(self):
+        g = self.g
+        box, floor = 1587, 1627
+        self.assertEqual(SMOKE_SPOTS["A_SHORT"], floor)
+        self.assertEqual(smoke_landing(box), floor)
+        self.assertEqual(smoke_landing(floor), floor)
+        self.assertLess(XYZ[floor][2], XYZ[box][2])
+        self.u["smoke"] = True
+        frames = [g.frame(), g.step({0: dict(action=["smoke", box])})]
+        frames.extend(g.step({}) for _ in range(22))
+        event, = [e for f in frames for e in f["area_events"] if e["kind"] == "smoke"]
+        self.assertEqual((event["requested_node"], event["node"]), (box, floor))
+        self.assertEqual(frames[-1]["smoke"], [list(XYZ[floor][:2])])
+        self.assertGreater(frames[-1]["smoke_eye_radii"][0], 32)
+        cue, = native_smoke_cues(frames, XYZ)
+        self.assertEqual(cue[1:4], [628.24, 2461.12, 98.08])
 
     def test_map2_r18_bloom_fade_and_native_clock(self):
         g = self.g

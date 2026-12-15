@@ -262,7 +262,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.4", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.5", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
@@ -902,6 +902,12 @@ class LeagueGame(GroundGame, Game):
                 continue
             align = math.ceil(max(0.,gap-half_width)*TICK_MS/TURN_SPEED) if dx or dy else 0
             at = max(begin, self.next_shot_ms[uid]-base, align)
+            if (hasattr(self,"aim_clock") and actor["side"]!=opponent["side"]
+                    and actor["gun"]!="awp" and self.sees_player(actor,opponent)):
+                state=self.aim_clock.request(self.view_samples,uid,target,actor["blind_until"]*TICK_MS)
+                if state is None:
+                    continue
+                at=max(at,state.deadline-base)
             if gun_ready_at(actor) <= self.turn and at < end:
                 # A boundary reaction uses the angle already held after movement.
                 preaim_gap = abs(delta_angle(heading,actor["yaw"])) if begin == TICK_MS else gap
@@ -941,6 +947,9 @@ class LeagueGame(GroundGame, Game):
                     # Subsequent bullets in this window already track the same static target.
                     heapq.heappush(pending, (following, 0., neg_exposure, uid, target, steadiness, ""))
 
+    def shot_locations(self, u, first, *, ignore_smoke=False):
+        return HIT_LOCATIONS[u["gun"]]
+
     def fire_bullet(self, u, v, damage, *, steadiness=None):
         gun,uid=u["gun"],u["id"]
         if not u["ammo"][gun]:
@@ -965,7 +974,7 @@ class LeagueGame(GroundGame, Game):
         if not hit:
             return True
         impacts=[]
-        locations=HIT_LOCATIONS[gun]
+        locations=self.shot_locations(u,first,ignore_smoke=sound_node is not None)
         group=self.rng.choices(tuple(locations),weights=tuple(locations.values()))[0]
         self.shot_hitgroups[-1]=group
         for depth,body in enumerate(line):

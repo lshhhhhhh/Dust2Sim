@@ -6,7 +6,9 @@ Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in P
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
-**1.1.4** uses a 106.26° horizontal field of view for a standard 16:9 camera. Smoke expands and fades, and it can obscure individual parts of a player. Only one defender can make defuse progress at a time. A replacement starts at zero. See the [protocol and replay fields](docs/protocol.md).
+**1.1.5** updates target acquisition, tracking and equipment recovery in the simulator. Switching targets starts a new acquisition timer while equipment state continues to recover. Existing scripts and maps still work. The same scripts and seed can produce different scores under different rules.
+
+This release includes the visibility, smoke and single-player defuse changes from 1.1.4. A standard 16:9 camera has a 106.26° horizontal field of view. Smoke expands and fades, and it can obscure individual parts of a player. Visibility around corners can still differ from the game's volumetric smoke. See the [protocol and replay fields](docs/protocol.md).
 
 ## Run your first round
 
