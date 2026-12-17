@@ -28,7 +28,8 @@ def utility_track(row, frames, nav):
                 continue
             key = (owner, kind, t-len(path)+1)
             if key not in active:
-                job = dict(kind=kind, owner=owner, start=key[2], height=nav[f["units"][owner][4]][2], path=path)
+                job = dict(kind=kind, owner=owner, start=key[2], height=nav[f["units"][owner][4]][2],
+                           path=path, travel_ticks=flight.get("travel_ticks", travel.get(kind, 8)))
                 active[key] = job
                 jobs.append(job)
             active[key]["path"] = path
@@ -39,7 +40,7 @@ def utility_track(row, frames, nav):
                     fires[event["node"]]["extinguished"] = True
                 continue
             owner, node = event["owner"], event["node"]
-            start = t-travel.get(kind, len(event.get("trail", ())) - 1 or 8)
+            start = t-event.get("travel_ticks", travel.get(kind, len(event.get("trail", ())) - 1 or 8))
             job = active.pop((owner,kind,start), None)
             if job is None:
                 job = next((v for k,v in active.items() if k[:2]==(owner,kind)), None)
@@ -71,7 +72,7 @@ def utility_track(row, frames, nav):
         if a>last or (b is not None and max(job.get("until",b),b+max((v[2] for v in job.get("blind",[])),default=0))<first):
             continue
         xy = job["path"]
-        duration = b-a if b is not None else travel.get(job["kind"],8)
+        duration = b-a if b is not None else job["travel_ticks"]
         floor = nav[job["node"]][2] if "node" in job else job["height"]
         h0 = 4.4*job["height"]+62
         h1 = 4.4*floor + {"fire":3,"smoke":5,"he":18,"flash":48}[job["kind"]]

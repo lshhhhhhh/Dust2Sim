@@ -1,4 +1,4 @@
-# Dust2Sim 1.1.5 · 脚本接口与回放速查
+# Dust2Sim 1.1.6 · 脚本接口与回放速查
 
 ## 每拍怎样收发
 
@@ -64,6 +64,39 @@ def decide(obs, memory):
 ## 投掷物
 
 返回 `["smoke", 节点]`、`["flash", 节点]`、`["he", 节点]` 或 `["fire", 节点]`。落点可以是队友报告的位置。下令后 6 拍离手，实际出手时从当前位置复核路径。超出有效范围会取消并保留道具。离手后第 1 拍可开始准备下一颗，第 6 拍起可用枪。若需确认本席什么时候能做下一件事，看 `me.throwing`、`me.next_throw_turn`、`me.ready`。
+
+### 1.1.6 标准投掷
+
+第 0 拍的 `board.utility.lineups` 按战术名列出标准投掷。每拍的 `me.lineups` 列出当前站位对应的名字，双方共用。列表只反映位置，不检查你是否存活、持有道具或已经准备好。旧裁判没有这两个字段。
+
+下面的脚本在买好燃烧弹、抵达可投区域后使用车位火。移动、购买和战术时机由选手决定。
+
+```python
+def decide(obs, memory):
+    if obs["turn"] == 0:
+        memory["throws"] = obs["board"]["utility"].get("lineups", {})
+    me = obs["me"]
+    name = "A_CAR_FIRE"
+    if (obs["phase"] == "live" and me["hp"] and name in me.get("lineups", ())
+            and me["fire"] and not me["throwing"] and obs["turn"] >= me["next_throw_turn"]):
+        row = memory["throws"][name]
+        return {"action": [row["kind"], row["target"]]}
+    return {"action": ["wait"]}
+```
+
+每行的 `sources` 是可以起手的导航节点列表，可在规划路线时反查。`target` 是推荐落点，也可指定同一行 `targets` 中的其他节点。裁判只认道具类型和节点，不接受路线名作为动作。准备和离手都查当前位置，离手时的路线决定 `travel_ticks`，不含 6 拍准备或烟幕展开。若没有匹配的标准投掷，仍检查下方普通投掷规则。两者都不合法时，起手请求会被忽略，已准备的道具会取消并保留。
+
+| 起手区域 | 可查询的路线名 | 离手到落点 |
+| --- | --- | --- |
+| A 门内、进攻准备区、大坑和 A 大沿线 | `A_CAR_FIRE` 车位火、`A_CROSS_SMOKE` 过点烟 | 10、25 拍 |
+| A 门外 | `A_CAR_SMOKE` 车位烟、`A_LONG_FLASH` 抢大闪 | 30、8 拍 |
+| B 洞上层 | `B_BACK_FIRE` 后平台火、`B_SITE_FLASH` 包点闪 | 10、8 拍 |
+| B 洞外 | `B_DOORS_SMOKE` B 门烟、`B_WINDOW_SMOKE` B 窗烟 | 均为 42 拍 |
+| 中路 Xbox 周围 | `CT_SMOKE` 警家烟、`MID_DOORS_SMOKE` 中门烟、`MID_DOORS_FLASH` 中门闪 | 28、10、8 拍 |
+
+`utility_lineups.py` 提供同一份 `LINEUPS`、`lineups_from(node)` 和 `find_lineup(kind, source, target)`。区域及飞行时间参考 [CSNADES 沙二指南](https://csnades.gg/guides/dust2)。例如 [A 门车位火](https://csnades.gg/dust2/molotovs/car-from-long-doors) 和 [过点烟](https://csnades.gg/dust2/smokes/a-cross-from-long-doors) 分别取 2 秒和 5 秒。裁判把多种站位合为区域，按 200 毫秒取整。Xbox 的近点中门烟沿用普通烟时间。轨迹为示意，落地后的遮挡、伤害、灭火与普通道具相同。
+
+### 普通投掷
 
 | 道具 | 最大投距（雷达单位） | 离手后生效 | 场上效果 |
 | --- | ---: | ---: | --- |

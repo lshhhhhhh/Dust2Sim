@@ -18,6 +18,7 @@ from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRIC
                      new_half, purchase, wallet)
 from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
                        exposure_percent, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
+from utility_lineups import LINEUPS, find_lineup, lineup_table
 
 
 FLASH_TICKS = ticks(1.625)
@@ -151,6 +152,11 @@ def item_path(source, target, reach, ticks):
 
 
 def flash_path(source,target):
+    name = find_lineup("flash", source, target)
+    if name:
+        # Preserve node samples for incoming cues. A known throw is not
+        # limited by the length of the walking route around the corner.
+        return item_path(source, target, math.inf, LINEUPS[name].travel_ticks)
     return item_path(source,target,FLASH_RANGE,FLASH_TICKS)
 
 
@@ -158,19 +164,25 @@ def flash_path(source,target):
 def area_path(source,target,travel_ticks=AREA_TICKS,*,kind=None,exact=False):
     """Radar trail for a targeted throw. Smoke uses direct range even without sight."""
     if kind is None:
-        # Earlier seat scripts identify smoke by passing TRAVEL_TICKS["smoke"].
-        kind = "smoke" if travel_ticks == SMOKE_TRAVEL_TICKS else "he"
+        # Earlier seat scripts pass TRAVEL_TICKS[kind] positionally.
+        kind = {SMOKE_TRAVEL_TICKS: "smoke", FIRE_TRAVEL_TICKS: "fire"}.get(travel_ticks, "he")
     else:
         travel_ticks = TRAVEL_TICKS[kind]
     if kind == "smoke" and not exact:
         target = smoke_landing(target)
+    name = find_lineup(kind, source, target)
+    if name:
+        travel_ticks = LINEUPS[name].travel_ticks
     reach = REACH_BY_KIND[kind]
-    if math.dist(XYZ[source],XYZ[target]) > reach:
+    if not name and math.dist(XYZ[source],XYZ[target]) > reach:
         return ()
-    if kind == "smoke" or static_visible(source,target):
+    if name or kind == "smoke" or static_visible(source,target):
         a,b=XY[source],XY[target]
-        return tuple([round(start+(end-start)*i/travel_ticks,2) for start,end in zip(a,b)]
+        path = tuple([round(start+(end-start)*i/travel_ticks,2) for start,end in zip(a,b)]
                      for i in range(travel_ticks+1))
+        # Some map anchors have sub-centipixel precision. Keep those exact on
+        # the new paths without changing older helpers' rounded samples.
+        return (a.copy(), *path[1:-1], b.copy()) if name else path
     return tuple(XY[n] for n in item_path(source,target,reach,travel_ticks))
 
 
@@ -262,7 +274,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.5", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.6", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
@@ -286,6 +298,7 @@ class LeagueGame(GroundGame, Game):
                                  smoke_extinguish_radius=SMOKE_EXTINGUISH_RADIUS,
                                  reach_by_kind=REACH_BY_KIND.copy(),
                                  travel_by_kind={**TRAVEL_TICKS,"flash":FLASH_TICKS},
+                                 lineups=lineup_table(),
                                  fire_radius=FIRE_RADIUS,fire_ticks=FIRE_TICKS,ct_fire_ticks=CT_FIRE_TICKS,
                                  smoke_ticks=SMOKE_TICKS,smoke_radius=SMOKE_RADIUS,smoke_spots=SMOKE_SPOTS.copy(),
                                  smoke_profile=SMOKE_PROFILE, smoke_center_z=cover.SMOKE_CENTER_Z,
@@ -412,6 +425,8 @@ class LeagueGame(GroundGame, Game):
         for p in landed:
             kind,owner,n=p["kind"],p["owner"],p["node"]
             event=dict(kind=kind,owner=owner,pos=XY[n],node=n)
+            if p.get("lineup"):
+                event.update(lineup=p["lineup"], travel_ticks=p["lands"]-p["start"])
             if "requested_node" in p:
                 event["requested_node"]=p["requested_node"]
             self.area_events.append(event)
@@ -653,18 +668,23 @@ class LeagueGame(GroundGame, Game):
                 self.throw_events.append(dict(phase="cancel",kind=kind,owner=uid,at=self.turn))
                 u["hands_after_throw"] = u["gun_after_throw"] = self.turn
                 continue
+            # Set the clock from the revalidated release position, never the
+            # position six ticks ago. A moving throw can change setups.
+            travel = len(path)-1
+            lineup = find_lineup(kind, u["pos"], target)
+            extra = dict(lineup=lineup, travel_ticks=travel) if lineup else {}
             if kind=="flash":
-                self.flashes.append(dict(id=self.next_flash,owner=uid,start=self.turn,path=path,first_seen={}))
+                self.flashes.append(dict(id=self.next_flash,owner=uid,start=self.turn,path=path,first_seen={},**extra))
                 self.next_flash += 1
                 u[kind] -= 1
             else:
-                flight = dict(kind=kind,owner=uid,node=target,start=self.turn,lands=self.turn+TRAVEL_TICKS[kind],path=path)
+                flight = dict(kind=kind,owner=uid,node=target,start=self.turn,lands=self.turn+travel,path=path,**extra)
                 if not pending["feet"] and target != pending["requested"]:
                     flight["requested_node"] = pending["requested"]
                 self.airborne.append(flight)
                 u[kind] = False
             self.events.append(f"{uid} 号投出{AREA_NAMES.get(kind,'闪光弹')}")
-            self.throw_events.append(dict(phase="release",kind=kind,owner=uid,at=self.turn,node=target))
+            self.throw_events.append(dict(phase="release",kind=kind,owner=uid,at=self.turn,node=target,**extra))
 
     def prepare_actions(self, orders, units):
         self.start_yaw = [u["yaw"] for u in self.units]
@@ -1108,7 +1128,7 @@ class LeagueGame(GroundGame, Game):
         for f in self.flashes:
             age = self.turn-f["start"]
             node = f["path"][age]
-            if age < FLASH_TICKS:
+            if age < len(f["path"])-1:
                 active.append(f)
                 continue
             affected = {}
@@ -1128,8 +1148,11 @@ class LeagueGame(GroundGame, Game):
                     u["flash_fade_until"] = fade_until
                 affected[u["id"]] = full
             notice = {uid:self.turn-t for uid,t in f["first_seen"].items()}
-            self.flash_events.append(dict(owner=f["owner"], node=node, notice=notice, affected=affected,
-                                          trail=[XY[n] for n in f["path"]]))
+            burst = dict(owner=f["owner"], node=node, notice=notice, affected=affected,
+                         trail=[XY[n] for n in f["path"]])
+            if f.get("lineup"):
+                burst.update(lineup=f["lineup"], travel_ticks=age)
+            self.flash_events.append(burst)
             self.events.append(f'{f["owner"]} 号闪光生效 · {sum(bool(n) for n in affected.values())} 人受影响')
         self.flashes = active
         # Record only cues the next observation will actually deliver, even if
@@ -1183,10 +1206,12 @@ class LeagueGame(GroundGame, Game):
             blocked=sorted(self.blocked),penetrations=self.penetrations,
             steadiness=[u["steadiness"] for u in self.units],
             cues=[XY[f["path"][self.turn-f["start"]]] for f in self.flashes],
-            flights=[dict(owner=f["owner"],trail=[XY[n] for n in f["path"][:self.turn-f["start"]+1]])
+            flights=[dict(owner=f["owner"],travel_ticks=len(f["path"])-1,
+                          trail=[XY[n] for n in f["path"][:self.turn-f["start"]+1]])
                      for f in self.flashes],
             smoke_edges=[dict(seat=uid,pos=XY[node]) for uid,node in self.edge_markers.items()],
-            area_flights=[dict(kind=p["kind"],owner=p["owner"],trail=p["path"][:self.turn-p["start"]+1])
+            area_flights=[dict(kind=p["kind"],owner=p["owner"],travel_ticks=p["lands"]-p["start"],
+                               trail=p["path"][:self.turn-p["start"]+1])
                           for p in self.airborne],
             fires=[dict(pos=XY[n],node=n,until=until) for n,(_,until) in self.fires.items()],
             area_events=self.area_events,area_damage=self.area_damage,throw_events=self.throw_events,

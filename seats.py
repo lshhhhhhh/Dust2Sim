@@ -6,6 +6,7 @@ from team_buy import BUY_TICKS, teammate_stock
 from league import LeagueGame, throw_status
 from loadout import WEAPONS
 from map_dust2 import XY, exposure_percent
+from utility_lineups import lineups_from
 
 
 DEFAULT_CAPTAINS = (0, 5)
@@ -48,7 +49,7 @@ class SeatGame(LeagueGame):
                    has_c4=seat==self.c4_carrier,zones=self.visible_zones(me),
                    role="captain" if seat == captain else "member")
         own.update(move_blocked=seat in self.blocked,use_site=self.site_for_unit(me),lateral=lateral.status(self.rails[seat],self.relative_moves.get(seat)))
-        own.update(throw_status(me))
+        own.update(throw_status(me), lineups=list(lineups_from(me["pos"])))
         teammates = [dict(id=ally["id"], node=ally["pos"], pos=list(self.coordinate(ally)[:2]))
                      for ally in self.units
                      if me["hp"] and ally is not me and ally["side"] == me["side"] and ally["hp"]]
