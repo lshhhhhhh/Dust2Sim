@@ -37,6 +37,16 @@ const vec = (x,y,z) => ({x,y,z});
 const mix = (a,b,t) => a+(b-a)*t;
 const angle = (a,b,t) => a+(((b-a+540)%360)-180)*t;
 
+// A staged turn only changes the time along the existing signed camera arc.
+function turnProgress(profile, ms) {
+    const {curve,duration}=profile;
+    if (ms<=0) return 0;
+    if (ms>=duration) return 1;
+    const t=ms/duration*(curve.length-1);
+    const k=Math.floor(t);
+    return mix(curve[k],curve[k+1],t-k);
+}
+
 // Smooth the recorded 5 Hz walking gaze on the 64 Hz demo clock. The judge's
 // end bearings already include the movement of the player relative to the mark.
 // Re-aiming at the NAV cell each engine tick can diverge from those bearings
@@ -322,7 +332,9 @@ function place(index,fraction,initial=false) {
         if (frames[0].camera) {
             const segment=frames[index].camera || frames[Math.max(0,index-1)].camera;
             const [startYaw,delta,turnMs,fromPitch,toPitch,focus]=segment[i];
-            const progress = frames[index].camera && turnMs>0 ? Math.min(1,fraction*200/turnMs) : 1;
+            const progress = frames[index].proTurns?.includes(i)
+                ? turnProgress(frames[0].turnProfile,fraction*200)
+                : frames[index].camera && turnMs>0 ? Math.min(1,fraction*200/turnMs) : 1;
             look={pitch:mix(fromPitch,toPitch,progress),yaw:startYaw+delta*progress,roll:0};
             if (focus && frames[index].camera) {
                 look=walkingLook(frames[index-1]?.camera?.[i],segment[i],frames[index+1]?.camera?.[i],fraction);

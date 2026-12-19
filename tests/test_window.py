@@ -1,12 +1,13 @@
-"""B-window traversal from seat orders to the offline SourceTV recording plan."""
+"""B-window and Mid Xbox traversal from seat orders to the SourceTV plan."""
+import hashlib
 import json
 import math
 from pathlib import Path
 import sys
 import unittest
 
-from locomotion import Rail, advance
-from map_dust2 import (B_WINDOW, EDGES, ENTRANCES, NAV, WALK_GOAL, XYZ,
+from locomotion import Rail, advance, clear_jump
+from map_dust2 import (B_WINDOW, EDGES, ENTRANCES, MID_DOORS, NAV, WALK_GOAL, XBOX, XYZ,
                        directions, navigation_path)
 from seats import SeatGame
 from team_buy import BUY_TICKS
@@ -83,6 +84,56 @@ class WindowTests(unittest.TestCase):
                     self.assertEqual(bool(clip[0]["airStart"]),bool(cut))
                     self.assertEqual(len(clip[0]["sampledPaths"][0]),7)
                     self.assertTrue(all(job[4]-job[0] > 30 for job in commands))
+
+
+class XboxTests(unittest.TestCase):
+    def test_board_and_archived_navigation(self):
+        board = json.loads(SeatGame(10, 423).encode(5))["board"]
+        self.assertEqual(board["entrances"]["xbox"], XBOX)
+        self.assertEqual(WALK_GOAL[XBOX], XBOX)
+        self.assertEqual(board["navigation"], "dust2/" + route.GRAPH_FILE)
+        raw = (ROOT / "dust2/navigation.json").read_bytes()
+        archived = route.graph(raw, include_xbox=False)
+        digest = hashlib.sha256(json.dumps(archived, separators=(",", ":")).encode())
+        self.assertEqual(digest.hexdigest(), "94da6e6e51a33db795deb5d0931dd1f6e92a44a154d2be4ae77b898f90e5357c")
+        self.assertNotEqual(archived["walk_goal"][XBOX], XBOX)
+        self.assertEqual(len(archived["nodes"]), len(XYZ))
+
+    def test_occupied_lip_blocks_launch(self):
+        states = {i: Rail(n, n, 0., 0.) for i, n in [(5, 6927), (6, 3122)]}
+        self.assertFalse(clear_jump((6927, 3122), 5, states, [5, 6]))
+        self.assertTrue(clear_jump((6927, 3122), 5, states, [5]))
+
+    def test_ct_navigation_and_native_jumps(self):
+        short = ENTRANCES["short"]
+        for start, end, via, duck in (
+            (MID_DOORS, short, [6927, 3122, 7112, XBOX, 6749, 7000], [True, False, True]),
+            (short, MID_DOORS, [7000, 6749, XBOX, 7177], [False]),
+            (MID_DOORS, XBOX, [6927, 3122, 7112, XBOX], [True, False]),
+        ):
+            with self.subTest(start=start, end=end):
+                game = SeatGame(10, 423)
+                for _ in range(BUY_TICKS):
+                    game.step({})
+                game.units[5]["pos"] = start
+                game.rails[5] = Rail(start, start, 0., 0.)
+                game.coords[5] = tuple(XYZ[start])
+                frames = [game.frame()]
+                for _ in range(50):  # The old detour took 56 ticks.
+                    frames.append(game.step({5: {"action": ["move", end]}}))
+                    if game.coords[5] == tuple(XYZ[end]):
+                        break
+                self.assertEqual(game.coords[5], tuple(XYZ[end]))
+                nodes = [f["units"][5][4] for f in frames]
+                self.assertEqual(list(dict.fromkeys(n for n in nodes if n in via)), via)
+                row = dict(header=game.header(), frames=frames, round_score=[0, 0], reason="probe")
+                data = dict(teams=["A", "B"], rounds=[row])
+                clip, _, _ = stage_round(data, 1, 0, None, {}, source_frames=frames)
+                jobs = clip[0]["jumpCommands"]
+                self.assertEqual([job[-1] == "duck" for job in jobs], duck)
+                if start == MID_DOORS:
+                    self.assertAlmostEqual(jobs[0][4] - jobs[0][0], 0.55 * 64, delta=1)
+                    self.assertGreaterEqual(jobs[1][0] - jobs[0][4], 9)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ from pathlib import Path
 
 def uses_auto_zoom(header):
     """Only infer zoom for revisions without a gameplay zoom action."""
-    if header.get("rules_revision") == "1.1.4-recovery-index":
+    if header.get("rules_revision") in ("1.1.4-recovery-index", "1.1.7-dev.1"):
         return True
     parts = str(header.get("rules_revision", "")).split(".")
     return (len(parts) == 3 and all(p.isdecimal() for p in parts)

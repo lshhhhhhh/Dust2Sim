@@ -83,6 +83,8 @@ WALK_SPEED = WALK_RATIO
 # Dust II overview scale is 4.4 game units per radar pixel.
 FOOTSTEP_RADIUS = 800 / 4.4
 DEFUSE_SOUND_TICKS = ticks(1)
+# Gameplay ceiling per blind bullet, not a coefficient fitted to visible duels.
+SMOKE_SOUND_HIT_CAP = 0.01
 PLAYER_RADIUS = RADIUS
 FRIENDLY_BULLET_SCALE = .33
 FRIENDLY_HE_SCALE = .85
@@ -274,7 +276,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.6", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.7", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
@@ -284,7 +286,8 @@ class LeagueGame(GroundGame, Game):
                     fire_cycle_ms={k:w.cycle_ms for k,w in WEAPONS.items()},
                     timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,
                                 defuse_ticks=DEFUSE_TICKS, kit_defuse_ticks=KIT_DEFUSE_TICKS),
-                    hearing=dict(defuse_radius=FOOTSTEP_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS),
+                    hearing=dict(defuse_radius=FOOTSTEP_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS,
+                                 smoke_hit_cap_pct=100*SMOKE_SOUND_HIT_CAP),
                     movement=dict(lateral=dict(units="CS2",directions=16,sample_spacing=lateral.SPACING,
                                                max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
                                   contact_response="sweep_slide",body_width=WIDTH,body_height=HEIGHT,objective_reach=STEP,
@@ -852,13 +855,26 @@ class LeagueGame(GroundGame, Game):
             return cover.clear(cover.eye(self.coordinate(u)),cover.eye(XYZ[node]))
         return static_visible(u["pos"],node)
 
+    def limit_sound_chance(self, u, point, chance):
+        """Hearing locates a tap. It cannot clear smoke on the current sightline."""
+        if self.smoke and chance > SMOKE_SOUND_HIT_CAP:
+            start, end = cover.eye(self.coordinate(u)), cover.eye(point)
+            if any(cloud.blocks(start, end) for _, cloud in self.cloud_field()):
+                return SMOKE_SOUND_HIT_CAP
+        return chance
+
     def heard_defuses(self, listener):
         if not listener["hp"]:
             return []
-        return [dict(id=uid, side=1, node=node, pos=XY[node], until=until,
-                     hit_pct=round(100*self.chance_at_node(listener,node,0))
-                     if self.can_aim_at_sound(listener,node) else 0)
-                for uid,(node,until) in self.defuse_sounds[listener["id"]].items()]
+        sounds = []
+        for uid, (node, until) in self.defuse_sounds[listener["id"]].items():
+            chance = 0.
+            if self.can_aim_at_sound(listener, node):
+                # Only use the recorded tap, never the hidden CT's current position.
+                chance = self.limit_sound_chance(listener, XYZ[node], self.chance_at_node(listener, node, 0))
+            sounds.append(dict(id=uid, side=1, node=node, pos=XY[node], until=until,
+                               hit_pct=round(100*chance)))
+        return sounds
 
     def shot_aim(self, u, v):
         if v is u:
@@ -984,7 +1000,14 @@ class LeagueGame(GroundGame, Game):
         if not line and sound_node is None:
             return
         first=line[0] if line else None
-        hit=bool(first) and self.rng.random()<self.body_chance(u,first,steadiness,ignore_smoke=sound_node is not None)
+        hit = False
+        if first:
+            chance = self.body_chance(u, first, steadiness, ignore_smoke=sound_node is not None)
+            if sound_node is not None:
+                # The first hull may be in front of the smoke. A penetration
+                # towards the heard point must still use the blind-shot ceiling.
+                chance = self.limit_sound_chance(u, XYZ[sound_node], chance)
+            hit = self.rng.random() < chance
         u["ammo"][gun]-=1
         point=self.coords[first["id"]] if first else XYZ[sound_node]
         self.shot_floor.append(point[2])
@@ -1023,6 +1046,12 @@ class LeagueGame(GroundGame, Game):
         return self.body_chance(u,v,steadiness)
 
     def body_chance(self,u,v,steadiness,*,ignore_smoke=False):
+        # ignore_smoke lets the shot intersect a body without optical contact.
+        # Apply the ceiling *after* the weapon model, including ProAim.
+        chance = self._body_chance(u, v, steadiness, ignore_smoke=ignore_smoke)
+        return self.limit_sound_chance(u, self.coordinate(v), chance) if ignore_smoke else chance
+
+    def _body_chance(self,u,v,steadiness,*,ignore_smoke=False):
         exposure = 25*len(self.player_points(u,v,ignore_smoke=ignore_smoke))
         distance = distance2(self.coordinate(u),self.coordinate(v))
         return self.chance_at_node(u,v["pos"],v["speed"],steadiness,exposure=exposure,distance=distance)

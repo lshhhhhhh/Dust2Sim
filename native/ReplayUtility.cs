@@ -71,6 +71,12 @@ public partial class DustReplay
         if (utilities.Length==0 || !(ent.DesignerName is "hegrenade_projectile" or "flashbang_projectile"
                 or "smokegrenade_projectile" or "molotov_projectile")) return;
         // A native throw supplies the actor's hand animation. Only the referee's path should travel across the map.
+        // Hide the hand-off projectile immediately, before its owner is known on the next tick.
+        if(ent.DesignerName=="flashbang_projectile" && !utilities.Any(q=>q.captureEngineThrow && q.kind=="flash")) {
+            var visual=ent.As<CBaseCSGrenadeProjectile>();
+            visual.Effects|=0x20u; // EF_NODRAW
+            Utilities.SetStateChanged(visual,"CBaseEntity","m_fEffects");
+        }
         Server.NextFrame(()=>{
             if (!ent.IsValid || actors==null) return;
             var projectile=ent.As<CBaseCSGrenadeProjectile>();
@@ -122,7 +128,10 @@ public partial class DustReplay
                     string kind=q.kind=="fire" && q.owner>=5?"inc":q.kind;
                     script.AcceptInput("RunScriptInput",activator:pawn,value:"draw_"+kind);
                 }
-                if (t==Math.Max(q.draw+1,q.start-9) && t<q.restore) {
+                // The pinned client takes 13 ticks to play the flash release gesture.
+                // Align the hand with the recorded release without moving the flight or burst.
+                int gestureLead=q.kind=="flash" ? 13 : 9;
+                if (t==Math.Max(q.draw+1,q.start-gestureLead) && t<q.restore) {
                     var inv=pawn.WeaponServices;
                     var gun=inv?.ActiveWeapon.Value;
                     if (gun?.DesignerName=="weapon_"+q.Item) {
@@ -139,7 +148,7 @@ public partial class DustReplay
             if (q.captureEngineThrow) {
                 if (q.engineEntity?.IsValid==true && q.engineEntity.AbsOrigin is Vector p) {
                     Log(FormattableString.Invariant($"practice_xyz {t} {q.owner} {p.X:F3} {p.Y:F3} {p.Z:F3}"));
-                    if (t%4==0 && (q.lastTrail==null || (p-q.lastTrail).Length()>3)) {
+                    if (q.kind!="flash" && t%4==0 && (q.lastTrail==null || (p-q.lastTrail).Length()>3)) {
                         if(q.lastTrail!=null) DrawPracticeSegment(q.lastTrail,p);
                         q.lastTrail=new Vector(p.X,p.Y,p.Z);
                     }
@@ -152,19 +161,36 @@ public partial class DustReplay
                     q.fromHand=new Vector(at.X+(float)(16*Math.Cos(yaw)+6*Math.Sin(yaw)),
                                           at.Y+(float)(16*Math.Sin(yaw)-6*Math.Cos(yaw)),at.Z+56);
                 }
-                q.prop=Utilities.CreateEntityByName<CBaseModelEntity>("prop_dynamic_override");
+                // CS2 discards a prop_dynamic using the stock flash model on the next tick.
+                // Use its supported prop type, with motion and collision disabled for playback.
+                bool flash=q.kind=="flash";
+                q.prop=Utilities.CreateEntityByName<CBaseModelEntity>(flash ? "prop_physics" : "prop_dynamic_override");
                 using var kv=new CEntityKeyValues();
                 kv.SetString("model",q.Model); kv.SetString("solid","0");
+                if(flash) kv.SetString("spawnflags","8"); // start with motion disabled
                 q.prop.Teleport(FlightPosition(q,t));
                 q.prop.DispatchSpawn(kv);
+                if(flash) {
+                    q.prop.AcceptInput("DisableCollision");
+                    q.prop.MoveType=MoveType_t.MOVETYPE_NONE;
+                    q.prop.ActualMoveType=MoveType_t.MOVETYPE_NONE;
+                }
                 Log($"utility_flight {t} {q.owner} {q.kind} {q.prop.Index}");
+            }
+            if(q.kind=="flash" && q.prop!=null && !q.prop.IsValid && t<q.end) {
+                Log($"utility_model_lost {t} {q.owner} {q.kind}");
+                q.prop=null;
             }
             if (q.prop?.IsValid==true) {
                 if (t>=q.end) q.prop.Remove();
                 else {
                     var p=FlightPosition(q,t);
+                    // Every Teleport increments this serial. Resetting the client's interpolation
+                    // history every tick leaves the model invisible for the entire flight.
+                    var serial=q.prop.InterpolationFrame;
                     q.prop.Teleport(p,new QAngle(5*(t-q.start),3*(t-q.start),0));
-                    if(q.worldTrack && (t-q.start)%4==0) {
+                    if(q.kind=="flash") q.prop.InterpolationFrame=serial;
+                    if(q.worldTrack && q.kind!="flash" && (t-q.start)%4==0) {
                         if(q.lastTrail!=null && (p-q.lastTrail).Length()>2) DrawPracticeSegment(q.lastTrail,p);
                         q.lastTrail=p;
                     }

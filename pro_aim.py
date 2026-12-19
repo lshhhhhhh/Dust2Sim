@@ -230,7 +230,7 @@ def with_pro_aim(base):
                 p *= max(0., (self.turn - u["blind_until"]) / (u["flash_fade_until"] - u["blind_until"]))
             return p
 
-        def body_chance(self, u, v, steadiness, *, ignore_smoke=False):
+        def _body_chance(self, u, v, steadiness, *, ignore_smoke=False):
             exposure = 25 * len(self.player_points(u, v, ignore_smoke=ignore_smoke))
             d2 = distance2(self.coordinate(u), self.coordinate(v))
             old = super().chance_at_node(u, v["pos"], v["speed"], steadiness, exposure=exposure, distance=d2)

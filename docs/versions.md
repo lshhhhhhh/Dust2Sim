@@ -2,6 +2,7 @@
 
 | 看到的值 | 含义 |
 | --- | --- |
+| `Dust2Sim 1.1.7`、Git 标签 `v1.1.7`、`rules_revision: "1.1.7"` | 中门与 A 小可以经 Xbox 双向通行，新增箱顶目标 `xbox`。烟雾完全挡住视线时，拆包声仍提供原始位置，听声盲射的单发命中率最高为 1%。仅凭声音获得的接触显示零暴露。新录制的 DEM 改进了小角度转头和闪光弹的显示。 |
 | `Dust2Sim 1.1.6`、`rules_revision: "1.1.6"` | 标准投掷按区域、道具和落点查表。新增首拍 `board.utility.lineups` 和每拍 `me.lineups`。回放按每颗道具的 `travel_ticks` 还原飞行时间，旧回放保留原计时。 |
 | `Dust2Sim 1.1.5`、Git 标签 `v1.1.5`、`rules_revision: "1.1.5"` | 目视接触增加单目标定位计时和跟踪历史。装备状态按各席位的游戏内动作时间独立恢复。沿用 1.1.4 的烟幕判定、地图和脚本接口。 |
 | `Dust2Sim 1.1.4`、[提交 ece5e10](https://github.com/lshhhhhhh/Dust2Sim/commit/ece5e108840f202a1f2721a2767d6188d1dc74fa)、`rules_revision: "1.1.4"` | CT 单人拆包。16:9 水平视野约 106.26°，近距离移步衔接预瞄。烟幕按时间、观察高度和身体采样点判断。新增回放字段 `smoke_eye_radii`，保留 `rules_version: 21`。 |

@@ -1,6 +1,7 @@
 """Record one league round on an isolated local CS2 SourceTV server."""
 import argparse
 from collections import Counter
+from camera_turns import stage_turns, turn_report
 from scope_tape import audit_scopes, scope_track
 from smoke_cues import native_smoke_cues, recording_frames
 from spawn_vaults import repair_spawn_vaults
@@ -44,7 +45,7 @@ SIDE_MODELS=("agents/models/tm_phoenix/tm_phoenix.vmdl","agents/models/ctm_sas/c
 
 def recorder_fingerprint():
     digest = hashlib.sha256()
-    for name in ("record_demo.py", "scope_tape.py", "replay.js", "DustReplay.cs", "utility_tape.py", "ReplayUtility.cs", "motion_audit.py", "smoke_cues.py", "foot_support.py", "spawn_vaults.py", "restore_renderer.py", "replay_io.py"):
+    for name in ("record_demo.py", "camera_turns.py", "scope_tape.py", "replay.js", "DustReplay.cs", "utility_tape.py", "ReplayUtility.cs", "motion_audit.py", "smoke_cues.py", "foot_support.py", "spawn_vaults.py", "restore_renderer.py", "replay_io.py"):
         digest.update((HERE / name).read_bytes())
     return digest.digest()
 
@@ -128,26 +129,29 @@ def stage_sampled_edges(clip, frames, movement, nav):
             samples = [[round(-2476+4.4*x,3),round(3239-4.4*y,3),round(4.4*z+1,3)]
                        for x,y,z in (row[seat] for row in points)]
             clip[k].setdefault("sampledPaths",{})[seat] = samples
-            if edge["kind"] == "step":
+            duration = edge.get("flight_ms", edge["duration_ms"])
+            if edge["kind"] == "step" or phase*step >= duration:
                 continue
             if seat not in clip[k].setdefault("jumping",[]):
                 clip[k]["jumping"].append(seat)
             if edge["kind"] != "jump" or (phase and k):
                 continue
             begin = k*200 + offset - phase*step
-            duration = edge["duration_ms"]
             end = round((begin+duration)*64/1000)
             x,y,z = nav[b]
             dest = [round(-2476+4.4*x,2),round(3239-4.4*y,2)]
             if begin < 0:
                 # The cut starts mid-arc. Resume velocity without a second launch.
-                v0 = (z-nav[a][2])*4.4/(duration/1000) + 400*duration/1000
+                rise = (z-nav[a][2])*4.4 - (9 if edge.get("duck") else 0)
+                v0 = rise/(duration/1000) + 400*duration/1000
                 clip[0].setdefault("airStart",{})[seat] = v0 + 800*begin/1000
                 continue
             clip[0].setdefault("jumpResumes",[])
-            clip[0].setdefault("jumpCommands",[]).append(
-                [round(begin*64/1000),seat,*dest,end,round(4.4*nav[a][2],2),
-                 round(4.4*z,2),"follow_route"])
+            command = [round(begin*64/1000),seat,*dest,end,round(4.4*nav[a][2],2),
+                       round(4.4*z,2),"follow_route"]
+            if edge.get("duck"):
+                command.append("duck")
+            clip[0].setdefault("jumpCommands",[]).append(command)
 
 
 def stage_round(data, number, start, seconds, models, *, source_frames=None):
@@ -157,8 +161,9 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
     if r["header"].get("build")!=2000950 or r["header"].get("tick_ms")!=200:
         raise ValueError("Expected Dust II build 2000950 at 5 Hz")
     graph = HERE.parent/"dust2/navigation.json"
-    if r["header"].get("navigation") == "dust2/navigation-1.1.1.json":
-        graph = graph.with_name("navigation-1.1.1.json")
+    navigation = r["header"].get("navigation")
+    if navigation in ("dust2/navigation-1.1.1.json", "dust2/navigation-1.1.7.json"):
+        graph = graph.with_name(Path(navigation).name)
     nav=json.loads(graph.read_bytes())["nodes"]
     frames=source_frames if source_frames is not None else recording_frames(r["frames"],start,seconds)
     if not frames or any(b["t"]!=a["t"]+1 for a,b in zip(frames,frames[1:])):
@@ -456,6 +461,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
             clip[index]["health"] = [[native_tick(offset),victim,shooter,hp]
                                      for offset,victim,shooter,hp in frame["shot_health"]]
     scope_track(frames,clip,r["header"])
+    stage_turns(clip)
     return clip,cast,names
 
 
@@ -539,6 +545,8 @@ def verify_utility(clip, native_log):
             releases[fields[3]]+=1
         elif fields[:1]==["utility_flight"]:
             flights[int(fields[1]),int(fields[2]),fields[3]]+=1
+        elif fields[:1]==["utility_model_lost"]:
+            raise RuntimeError(f"Missing {fields[3]} model during flight at tick {fields[1]}, seat {fields[2]}")
         elif fields[:1]==["utility_fire_cells"]:
             _,tick,index,_,count=fields
             index=int(index)
@@ -832,6 +840,7 @@ def record(args):
                                    requested_start=args.start, smoke_windows=smoke_windows,
                                    preview=preview, hitgroups=hitgroup_report,
                                    timed_shots=timed_shots, rules_version=data["rounds"][args.round-1]["header"].get("rules_version"),
+                                   camera_turns=turn_report(clip),
                                    jump_audit=jump_report, path_gaps=path_gaps, unsafe_corrections=unsafe_corrections(text),
                                    stance_audit=stance_audit, spawn_exits=clip[0]["spawnExits"], b_stack=clip[0]["bStack"],
                                    defuse_taps=len(clip[0].get("defuseTaps",())),

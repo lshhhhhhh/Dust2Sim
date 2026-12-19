@@ -8,6 +8,27 @@ const source = readFileSync(new URL('./replay.js', import.meta.url),'utf8').repl
 const code = source.replace('/*__FRAMES__*/[]','/*__FRAMES__*/[{}]');
 const weapon = {GetData:()=>({GetRange:()=>8192,GetRangeModifier:()=>1,GetDamage:()=>1,GetPenetration:()=>1})};
 
+test('a staged turn follows its signed arc only on the marked seat and interval',()=>{
+    const p=Array.from({length:10},(_,i)=>[0,0,0,0,0,i<2 ? 100 : 0]);
+    const frames=[
+        {p,fire:[],camera:[[179,10,36,1,-1],[-179,-10,36,1,-1]],
+         turnProfile:{duration:109.375,curve:[0,.2,.5,.8,1]},proTurns:[1]},
+        {p,fire:[]},
+    ];
+    const seen=[];
+    const pawn={IsValid:()=>true,GetHealth:()=>100,Teleport(){},SetEyeAngles:v=>seen.push([v.yaw,v.pitch])};
+    const run=vm.runInNewContext(source.replace('/*__FRAMES__*/[]',JSON.stringify(frames))+
+        '\nplayers.push(...Array(10).fill(pawn)); (ms,index=0)=>place(index,ms/200,true);',
+        {Instance:{OnScriptInput(){}},pawn});
+    run(0);
+    run(109.375/2);
+    run(109.375);
+    run(200);
+    run(0,1);
+    assert.deepEqual(seen,[[179,1],[-179,1],[189,-1],[-184,0],
+                           [189,-1],[-189,-1],[189,-1],[-189,-1],[189,-1],[-189,-1]]);
+});
+
 test('walking pre-aim crosses the yaw wrap smoothly and meets adjacent actions at their recorded angles',()=>{
     const look=vm.runInNewContext(code+'\nwalkingLook;', {Instance:{OnScriptInput(){}}});
     const a=[166,18,0,2,6,true], b=[-176,-24,0,6,-3,true], c=[160,15,0,-3,-6,true];

@@ -6,6 +6,8 @@ Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in P
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
+**1.1.7** connects Mid Doors and A Short via Xbox in both directions. Use `map_dust2.XBOX` to stop on top of the box. Blind shots at a heard defuse position are capped at 1% per bullet when smoke blocks sight. New DEM recordings also improve small camera turns and flashbang visibility.
+
 **1.1.6** adds [standard Dust II lineups](utility_lineups.py). Look up the available setups in `me.lineups` and use the same throw actions as before. See the [seat example](docs/protocol.md#116-标准投掷).
 
 **1.1.5** updates target acquisition, tracking and equipment recovery in the simulator. Switching targets starts a new acquisition timer while equipment state continues to recover. Existing scripts and maps still work. The same scripts and seed can produce different scores under different rules.

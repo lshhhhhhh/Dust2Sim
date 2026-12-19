@@ -92,8 +92,9 @@ SPAWNS = [[landmark(x,539,123) for x in (192,208,224,240,256)],
 GUARDS = {"A": [landmark(x,y,98) for x,y in [(458,83),(478,73),(483,109),(429,91),(500,88)]],
           "B": [landmark(x,y,10) for x,y in [(107,81),(140,91),(120,58),(86,95),(128,100)]]}
 B_WINDOW = 9984
+XBOX = 7113
 ENTRANCES = {"long": landmark(514,240,0), "short": landmark(380,222,6),
-             "tunnels": landmark(103,269,36), "window": B_WINDOW}
+             "tunnels": landmark(103,269,36), "window": B_WINDOW, "xbox": XBOX}
 MID_DOORS = landmark(271,211,0)
 _SHORT_SMOKE_GROUND = {int(k):v for k,v in NAV["short_smoke_landings"].items()}
 

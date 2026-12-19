@@ -5,7 +5,7 @@ import lateral
 from team_buy import BUY_TICKS, teammate_stock
 from league import LeagueGame, throw_status
 from loadout import WEAPONS
-from map_dust2 import XY, exposure_percent
+from map_dust2 import XY
 from utility_lineups import lineups_from
 
 
@@ -82,7 +82,7 @@ class SeatGame(LeagueGame):
         for sound in defuse_sounds:
             if sound["id"] not in visible_ids and sound["hit_pct"] > 0:
                 contacts.append(dict(sound,source="defuse_sound",has_c4=False,
-                                     exposure=exposure_percent(me["pos"],sound["node"]),speed=0.))
+                                     exposure=0,speed=0.))
         obs = dict(turn=self.turn, phase="buy" if self.turn < BUY_TICKS else "live", footsteps=footsteps,
                     me=own, captain_id=captain, teammates=teammates, contacts=contacts, radio=self.inboxes[seat],
                     dropped_c4=self.dropped_c4 if self.knows_dropped_c4(me) else None,
