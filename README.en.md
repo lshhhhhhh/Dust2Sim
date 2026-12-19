@@ -6,9 +6,11 @@ Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in P
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
+**1.2.0** ships a [C++17 and Cython referee](cpp/README.md). Python player scripts, map data and replay formats stay compatible. A teammate blocking an Xbox landing no longer causes an out-of-range trajectory read. Smoke can hide an incoming flashbang, but its burst can still blind players through smoke. Solid cover still blocks the burst. These fixes can change the outcome of rerun matches.
+
 **1.1.7** connects Mid Doors and A Short via Xbox in both directions. Use `map_dust2.XBOX` to stop on top of the box. Blind shots at a heard defuse position are capped at 1% per bullet when smoke blocks sight. New DEM recordings also improve small camera turns and flashbang visibility.
 
-**1.1.6** adds [standard Dust II lineups](utility_lineups.py). Look up the available setups in `me.lineups` and use the same throw actions as before. See the [seat example](docs/protocol.md#116-标准投掷).
+**1.1.6** adds [standard Dust II lineups](cpp/rules/utility_lineups.pyx). Look up the available setups in `me.lineups` and use the same throw actions as before. See the [seat example](docs/protocol.md#116-标准投掷).
 
 **1.1.5** updates target acquisition, tracking and equipment recovery in the simulator. Switching targets starts a new acquisition timer while equipment state continues to recover. Existing scripts and maps still work. The same scripts and seed can produce different scores under different rules.
 
@@ -16,14 +18,16 @@ This release includes the visibility, smoke and single-player defuse changes fro
 
 ## Run your first round
 
-Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. You can train bots with Python and the map data alone. Recording a DEM also requires a local CS2 server.
+Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. The commands below install a prebuilt engine for Windows x64. Recording a DEM also requires a local CS2 server.
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.2.0/dust2sim_engine-1.2.0-cp312-cp312-win_amd64.whl#sha256=62e19b83f0b16a53a9e4cf660a26fd5af050061760fe59ea8820a600f4d317d5"
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```
+
+To build locally, replace the install command with `python -m pip install .` using your virtual environment and a C++17 compiler. Keep the installed engine and source versions in sync. [Build and verification guide in Chinese](cpp/README.md)
 
 The installer downloads about 67 MB of [Dust2Sim tables](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip) and [AWPy geometry](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip), verifies the files and installs them in `dust2/`. You can then train offline. If you downloaded both ZIPs manually, use `.venv\Scripts\python tools/import_map.py --archives Dust2Sim-1.0.0-tables.zip geometry.zip` instead of the download command. [Other map setup options in Chinese](docs/map-data.md)
 

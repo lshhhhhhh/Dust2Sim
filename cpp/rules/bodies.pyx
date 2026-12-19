@@ -1,7 +1,7 @@
 """Standing player hulls in Dust II radar coordinates, rooted at the feet."""
+cimport mechanics as mech
 from functools import lru_cache
 from itertools import combinations
-import heapq
 import math
 
 from map_dust2 import AIR_NEXT, EDGES, JUMP_ROUTES, JUMP_TAKEOFF, STEP, XYZ, routing
@@ -16,18 +16,12 @@ EYE = 60 / SCALE  # Height of the sight rays in the baked map.
 
 def box_entry(origin, delta, lower, upper, limit):
     """First entry into the open box within [0, limit]. Touching faces are legal."""
-    first,last = 0.,limit
+    cdef mech.Interval ray
+    ray.end = limit
     for p,d,lo,hi in zip(origin,delta,lower,upper):
-        if abs(d)<1e-10:
-            if not lo < p < hi:
-                return None
-            continue
-        a,b = (lo-p)/d,(hi-p)/d
-        first = max(first,min(a,b))
-        last = min(last,max(a,b))
-        if first >= last:
+        if not ray.clip(p,d,lo,hi,1e-10):
             return None
-    return first
+    return ray.start
 
 
 def body_entry(origin, direction, node, reach):
@@ -132,11 +126,14 @@ def bypass(start,goal,occupied):
     # Reaching the goal itself may be impossible while a stationary player holds it.
     if any(paths_clash((goal,),(n,)) for n in occupied) and remaining[start]<=2*STEP:
         return ()
-    queue=[(remaining[start],0.,start)]
+    cdef mech.Frontier queue
+    cdef mech.Waypoint item
+    queue.push(remaining[start],0.,start)
     previous={start:None}
     costs={start:0.}
-    while queue and len(previous)<=160:
-        _,cost,node=heapq.heappop(queue)
+    while not queue.empty() and len(previous)<=160:
+        item=queue.pop()
+        cost,node=item.cost,item.node
         if cost!=costs[node]:
             continue
         if node==goal or remaining[node]<remaining[start]-2*STEP:
@@ -155,5 +152,5 @@ def bypass(start,goal,occupied):
                 continue
             costs[nxt]=new_cost
             previous[nxt]=node
-            heapq.heappush(queue,(new_cost+remaining[nxt],new_cost,nxt))
+            queue.push(new_cost+remaining[nxt],new_cost,nxt)
     return ()

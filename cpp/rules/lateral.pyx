@@ -1,4 +1,5 @@
 """Short-distance movement over reversible standing-hull traces in CS2 units."""
+cimport mechanics as mech
 from array import array
 from functools import lru_cache
 import gzip
@@ -107,23 +108,18 @@ def request(state, yaw, side, distance, focus, walking):
 
 
 def drive(position, velocity, target, speed_limit, maximum, low, high):
-    dt = STEP_MS / 1000
-    drag = FRICTION * max(STOP_SPEED, abs(velocity)) * dt
-    coast = math.copysign(max(0., abs(velocity)-drag), velocity)
-    if target is None:
-        next_speed = coast
-    else:
-        change = ACCELERATE * maximum * dt
-        remaining = target - position
-        braking_speed = math.sqrt(change**2 + 2 * ACCELERATE * maximum * abs(remaining)) - change
-        desired = math.copysign(min(speed_limit, braking_speed), remaining)
-        next_speed = coast + max(-change, min(change, desired - coast))
-    dest = position + (velocity + next_speed) * .5 * dt
-    if target is not None and (abs(dest - target) < .05 or (dest - target) * (position - target) < 0):
+    cdef mech.Step step = mech.lateral(position, velocity, target is not None,
+                                      target if target is not None else 0., speed_limit, maximum,
+                                      low, high, STEP_MS/1000., FRICTION, STOP_SPEED, ACCELERATE)
+    # An exact stop inherits the input's numeric type. Trace bounds come
+    # from integer map samples and are exposed verbatim to bots and replays.
+    if step.snap == mech.target_point:
         return target, 0.
-    if dest <= low or dest >= high:
-        return max(low, min(high, dest)), 0.
-    return dest, next_speed
+    if step.snap == mech.lower_bound:
+        return low, 0.
+    if step.snap == mech.upper_bound:
+        return high, 0.
+    return step.position, step.speed
 
 
 def advance(state, order, rejoin, maximum, cap):

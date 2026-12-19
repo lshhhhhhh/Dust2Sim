@@ -6,9 +6,11 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
 
+**1.2.0** 使用 [C++17 和 Cython 编译的裁判](cpp/README.md)，沿用 Python 选手脚本、地图和回放格式。队友堵住 Xbox 落点时，后面的选手会在碰撞边界停住，落点空出后继续前进。烟雾会遮住飞行中的闪光弹，爆闪仍可致盲。实体墙仍能挡闪。重跑旧比赛时，这两项修复可能影响赛果。
+
 **1.1.7** 中门和 A 小可经 [Xbox](docs/protocol.md#中门经-xbox-上-a-小) 双向通行，用 `map_dust2.XBOX` 可以停在箱顶。守包人听见拆包声时，如果烟雾挡住视线，盲射的单发命中率最高为 1%。新录制的 DEM 还改进了小角度转头和闪光弹的显示。
 
-**1.1.6** 在[标准投掷表](utility_lineups.py)中列出沙二的常用投掷区域。选手可从 `me.lineups` 查询当前站位，按[脚本示例](docs/protocol.md#116-标准投掷)返回原来的投掷指令。
+**1.1.6** 在[标准投掷表](cpp/rules/utility_lineups.pyx)中列出沙二的常用投掷区域。选手可从 `me.lineups` 查询当前站位，按[脚本示例](docs/protocol.md#116-标准投掷)返回原来的投掷指令。
 
 **1.1.5** 更新了模拟器的目标定位、连续跟踪和装备恢复。换目标时重新计算定位时间，上一段动作留下的装备状态随时间恢复。脚本接口和地图不变，同一脚本和种子在新旧规则下可能打出不同的比分。
 
@@ -16,14 +18,16 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 ## 跑第一局
 
-从 [Dust2Sim 仓库](https://github.com/lshhhhhhh/Dust2Sim) 下载源码并解压，或克隆本仓库。需要复现指定比赛时，请按回放里的 `rules_revision` 选择[相应版本](docs/versions.md)。在项目根目录打开 Windows PowerShell，使用 Python 3.12 x64 运行以下命令。训练 Bot 只需要 Python 和地图数据，录制 DEM 时才需要 CS2 专服。
+从 [Dust2Sim 仓库](https://github.com/lshhhhhhh/Dust2Sim) 下载源码并解压，或克隆本仓库。需要复现指定比赛时，请按回放里的 `rules_revision` 选择[相应版本](docs/versions.md)。以下步骤适用于 Windows x64 和 CPython 3.12。请在项目根目录打开 PowerShell，安装预编译裁判。录制 DEM 时才需要 CS2 专服。
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.2.0/dust2sim_engine-1.2.0-cp312-cp312-win_amd64.whl#sha256=62e19b83f0b16a53a9e4cf660a26fd5af050061760fe59ea8820a600f4d317d5"
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```
+
+若需自行编译，请准备 C++17 编译器，并用虚拟环境中的 Python 执行 `python -m pip install .`，替换第二条命令。更换源码版本时请同步更换裁判扩展。[编译步骤和验证方法](cpp/README.md)
 
 首次安装会下载约 67 MB 的[模拟器数据表](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip)和 [AWPy 地图几何数据](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip)，校验后安装到 `dust2/`。以后可以离线训练。[手动下载与导入](docs/map-data.md)
 

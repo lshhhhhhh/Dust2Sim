@@ -1,4 +1,5 @@
 """Dust League shop, magazines, damage and primary fire periods from CS2 weapons.vdata."""
+cimport mechanics as mech
 from dataclasses import dataclass
 
 
@@ -57,15 +58,10 @@ HIT_LOCATIONS = {
 def bullet_damage(gun, side, group, distance, armor, helmet=False):
     """Health and armor loss of one CS2 bullet. Distance is in CS2 units."""
     base, head, ratio, keep = BALLISTICS[gun][side]
-    damage = base * (head if group in (1, 8) else HITGROUP_MULTIPLIER[group]) * keep ** (distance / 500)
-    if armor > 0 and (group in ARMORED_GROUPS or (helmet and group in (1, 8))):
-        health = damage * ratio * .5
-        armor_loss = (damage - health) * .5
-        if armor_loss > armor:
-            armor_loss = armor
-            health = damage - armor * 2
-        return int(health), int(armor_loss)
-    return int(damage), 0
+    multiplier = head if group in (1, 8) else HITGROUP_MULTIPLIER[group]
+    protected_part = group in ARMORED_GROUPS or (helmet and group in (1, 8))
+    cdef mech.Damage loss = mech.bullet(base, multiplier, keep, distance, ratio, armor, protected_part)
+    return loss.hp, loss.armor
 
 
 # "armor" is the vest; "helmet" is CS2 vest + helmet (350 when a full vest is already worn).

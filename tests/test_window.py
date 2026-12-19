@@ -87,6 +87,25 @@ class WindowTests(unittest.TestCase):
 
 
 class XboxTests(unittest.TestCase):
+    def test_two_attackers_ordered_over_xbox_on_the_same_tick(self):
+        game = SeatGame(10, 423)
+        for _ in range(BUY_TICKS):
+            game.step({})
+        for seat, node in enumerate((6927, 6950)):
+            game.units[seat]["pos"] = node
+            game.rails[seat] = Rail(node, node, 0., 0.)
+            game.coords[seat] = tuple(XYZ[node])
+        orders = {i: {"action": ["move", ENTRANCES["short"]]} for i in (0, 1)}
+        trails = [[], []]
+        for _ in range(45):
+            game.step(orders)
+            for i, trail in enumerate(trails):
+                trail.append(game.units[i]["pos"])
+        for trail in trails:
+            # Both must climb the box and clear the wall in that order.
+            self.assertLess(trail.index(XBOX), trail.index(7000))
+            self.assertLess(trail.index(7000), trail.index(7021))
+
     def test_teammate_clips_final_landing_then_moves_away(self):
         game = SeatGame(10, 423)
         for _ in range(BUY_TICKS):

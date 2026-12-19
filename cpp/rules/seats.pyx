@@ -143,6 +143,6 @@ class SeatGame(LeagueGame):
                     distracted=[u["distracted_until"] for u in self.units])
 
 
-# Per-shot hit probability fitted on CS2 professional shots (pro_aim.py).
+# Per-shot hit probability fitted on CS2 professional shots (pro_aim.pyx).
 from pro_aim import with_pro_aim  # noqa: E402
 SeatGame = with_pro_aim(SeatGame)

@@ -13,7 +13,7 @@ Hearing-only estimates retain their conservative cap.
 from collections import deque
 import json
 import math
-from pathlib import Path
+from map_dust2 import ASSETS
 
 import cover
 import shot_profile
@@ -28,15 +28,15 @@ from map_dust2 import XY, exposure_percent
 FEATURES = ("intercept", "distance", "shooter_speed", "target_speed", "cover",
             "recent_yaw", "followup", "early_yaw", "held", "tracked")
 WIDTH = {"geometry": 5, "recent": 6, "preaim": 8, "history": 10}
-ARTIFACT = json.loads((Path(__file__).with_name("pro_aim_models.json")).read_text("utf-8"))
+ARTIFACT = json.loads((ASSETS.parent / "pro_aim_models.json").read_text("utf-8"))
 if ARTIFACT["format"] != "dust-pro-seven-angle-1" or tuple(ARTIFACT["features"]) != FEATURES:
     raise ValueError("Unknown shot model")
 MODELS = ARTIFACT["models"]
-RECOVERY = json.loads(Path(__file__).with_name("item_state.json").read_bytes())
+RECOVERY = json.loads((ASSETS.parent / "item_state.json").read_bytes())
 item_state.check(RECOVERY,set(MODELS)-{"AWP"})
-TRACKER = json.loads(Path(__file__).with_name("tracking.json").read_bytes())
-TIMING = json.loads(Path(__file__).with_name("aim_timing.json").read_bytes())
-PROFILE = json.loads(Path(__file__).with_name("accuracy_profiles.json").read_bytes())
+TRACKER = json.loads((ASSETS.parent / "tracking.json").read_bytes())
+TIMING = json.loads((ASSETS.parent / "aim_timing.json").read_bytes())
+PROFILE = json.loads((ASSETS.parent / "accuracy_profiles.json").read_bytes())
 if (PROFILE["format"] != 1 or set(PROFILE["profiles"]) != set(MODELS) - {"AWP"}
         or any(len(curve) != PROFILE["last_index"] or any(len(row) != 4 or
             not all(map(math.isfinite, row)) for row in curve) for curve in PROFILE["profiles"].values())):

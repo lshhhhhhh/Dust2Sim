@@ -1,10 +1,10 @@
 """Standing-player sightlines in continuous radar coordinates, including height."""
+cimport mechanics as mech
 import math
 from functools import lru_cache
-from pathlib import Path
 from typing import NamedTuple
 
-from map_dust2 import SMOKE_RADIUS
+from map_dust2 import SMOKE_RADIUS, ASSETS
 
 try:
     from _awpy import VisibilityChecker
@@ -14,7 +14,7 @@ except ModuleNotFoundError:
 
 SCALE = 4.4
 EYE = 60 / SCALE
-MESH = VisibilityChecker(Path(__file__).with_name("dust2") / "de_dust2.mesh")
+MESH = VisibilityChecker(ASSETS / "de_dust2.mesh")
 SAMPLES = ((0, 60), (-12, 45), (12, 45), (0, 27))
 
 
@@ -73,9 +73,7 @@ class Smoke(NamedTuple):
         x, y, z = self.origin
         a, b, c = start[0]-x, start[1]-y, (start[2]-z-SMOKE_CENTER_Z)*_Z_SCALE
         dx, dy, dz = end[0]-start[0], end[1]-start[1], (end[2]-start[2])*_Z_SCALE
-        length = dx*dx + dy*dy + dz*dz
-        t = max(0., min(1., -(a*dx+b*dy+c*dz)/length)) if length else 0.
-        return (a+t*dx)**2 + (b+t*dy)**2 + (c+t*dz)**2 <= self.radius**2
+        return mech.smoke_blocks(a,b,c,dx,dy,dz,self.radius)
 
 
 def crosses_smoke(start, end, center, radius):

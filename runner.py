@@ -4,6 +4,17 @@ from functools import partial
 import json
 from pathlib import Path
 import sys
+
+_version = json.loads(Path(__file__).with_name("release.json").read_bytes())["version"]
+try:
+    import _dust2sim_physics as _engine
+except ImportError as error:
+    raise ImportError(f"Install the Dust2Sim {_version} engine wheel or build with "
+                      f"'python -m pip install .' from this checkout. {error}") from error
+if getattr(_engine, "__version__", None) != _version:
+    raise ImportError(f"Expected Dust2Sim {_version}. Replace the engine at {_engine.__file__} "
+                      "with the matching wheel or rebuild in place.")
+
 from seats import SeatGame, DEFAULT_CAPTAINS
 from loadout import new_half
 from upstream.core import run_match

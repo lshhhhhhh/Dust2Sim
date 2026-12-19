@@ -12,3 +12,6 @@ __pycache__/
 *.zip
 .env*
 secret.md
+/build/
+/*.egg-info/
+/*.so

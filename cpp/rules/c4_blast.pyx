@@ -1,4 +1,5 @@
 """Dust II standing-player C4 health loss, sampled on the referee's movement grid."""
+cimport mechanics as mech
 from collections import defaultdict
 from functools import lru_cache
 import gzip
@@ -30,17 +31,12 @@ def health_loss(site, point, anchor):
     neighbors = sorted((math.dist(point, XYZ[i]), i)
                        for a in range(x-1, x+2) for b in range(y-1, y+2)
                        for i in cells.get((a, b), ()))
-    total = weight = 0.
-    visible = 0
+    cdef mech.Blast blast
     for distance, i in neighbors:
         if distance < 0.001:
             return values[2 * i + column]
         if not cover.clear(cover.eye(point), cover.eye(XYZ[i])):
             continue
-        w = 1. / distance**2
-        total += w * values[2 * i + column]
-        weight += w
-        visible += 1
-        if visible == 4:
+        if blast.add(distance, values[2*i+column]):
             break
-    return math.floor(total / weight + .5) if weight else values[2 * anchor + column]
+    return blast.loss(values[2 * anchor + column])

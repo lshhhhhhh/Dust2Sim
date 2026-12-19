@@ -1,6 +1,7 @@
 """Ground motion on Dust II navigation edges. Velocities use CS2 units/second."""
-import heapq
+cimport mechanics as mech
 import math
+import _dust2sim_physics as physics
 import window_route
 from functools import lru_cache
 from typing import NamedTuple
@@ -34,7 +35,7 @@ class Rail(NamedTuple):
         track = window_route.TRACKS.get((self.a, self.b))
         if track:
             return track[round(self.fraction * (len(track)-1))]
-        return tuple(x+(y-x)*self.fraction for x,y in zip(XYZ[self.a],XYZ[self.b]))
+        return physics.interpolate(XYZ[self.a], XYZ[self.b], self.fraction)
 
     def stopped(self):
         return self._replace(velocity=0.)
@@ -93,10 +94,11 @@ def advance(state, goal, maximum, cap, detour, jump_allowed):
             # A body contact can project the feet a fraction short of the
             # landing even though the nearest sample is the final one.
             # Ask to finish this edge at rest, still subject to collision.
-            if i >= n:
+            following = mech.next_sample(i,n)
+            if following <= i:
                 return Rail(a,b,1.,0.)
-            speed = math.dist(track[i][:2],track[i+1][:2])*SCALE*1000/STEP_MS
-            return Rail(a,b,(i+1)/n,speed)
+            speed = math.dist(track[i][:2],track[following][:2])*SCALE*1000/STEP_MS
+            return Rail(a,b,following/n,speed)
         # Archived jump links are sampled every decision tick. Keep their native airtime.
         return Rail(a,b,min(1.,f+STEP_MS/200),edge(a,b)[0]/.2)
 
@@ -120,16 +122,9 @@ def advance(state, goal, maximum, cap, detour, jump_allowed):
         forward=cost.get(b,math.inf)*SCALE+(1-f)*length
         sign=-1 if back<forward and a in EDGES[b] else 1
     # Ground friction and directional input have different effects on a release and a reversal.
-    drag=FRICTION*max(STOP_SPEED,abs(v))
-    coast=math.copysign(max(0.,abs(v)-drag*dt),v)
-    if sign:
-        velocity=coast+sign*min(ACCELERATE*maximum*dt,max(0.,cap-sign*coast))
-    else:
-        velocity=coast
-    distance=(v+velocity)*.5*dt
-    # At a node, a turn back can choose an edge facing the old motion's opposite.
-    # The outward wall stops that residual motion; do not travel along an illegal edge.
-    travelled=f*length+distance
+    cdef mech.Step step = mech.along(f, length, v, sign, maximum, cap, dt, FRICTION, STOP_SPEED, ACCELERATE)
+    velocity, travelled = step.speed, step.position
+    # A reversal may have residual outward motion at a node.
     while travelled>length+1e-8 or travelled < -1e-8:
         at,previous=(b,a) if travelled>length else (a,b)
         remaining=travelled-length if travelled>length else -travelled
@@ -158,19 +153,14 @@ def conflict(a,b,c,d):
     if (min(a[0],b[0])-max(c[0],d[0])>=WIDTH or min(c[0],d[0])-max(a[0],b[0])>=WIDTH or
         min(a[1],b[1])-max(c[1],d[1])>=WIDTH or min(c[1],d[1])-max(a[1],b[1])>=WIDTH):
         return False
-    near,far=0.,1.
+    cdef mech.Interval swept
     overlapping=True
     for i,extent in enumerate((WIDTH,WIDTH,HEIGHT)):
         start=a[i]-c[i]
         delta=(b[i]-d[i])-start
         overlapping &= abs(start)<extent
-        if abs(delta)<1e-9:
-            if abs(start)>=extent: return False
-            continue
-        left,right=(-extent-start)/delta,(extent-start)/delta
-        near=max(near,min(left,right))
-        far=min(far,max(left,right))
-        if near>=far: return False
+        if not swept.clip(start,delta,-extent,extent,1e-9):
+            return False
     if overlapping:
         return math.dist(b,d)<math.dist(a,c)-1e-8
     return True
@@ -191,7 +181,8 @@ def local_detour(state, position, goal, obstacles):
         return all(not conflict(p,q,other,other) for other in obstacles)
     parents={}
     costs={}
-    queue=[]
+    cdef mech.Frontier queue
+    cdef mech.Waypoint item
     for n in (state.a,state.b):
         if n in costs or n not in remaining or not clear(position,XYZ[n]):
             continue
@@ -199,9 +190,10 @@ def local_detour(state, position, goal, obstacles):
             continue
         costs[n]=math.dist(position,XYZ[n])
         parents[n]=None
-        heapq.heappush(queue,(costs[n]+remaining[n],costs[n],n))
-    while queue and len(parents)<240:
-        _,cost,n=heapq.heappop(queue)
+        queue.push(costs[n]+remaining[n],costs[n],n)
+    while not queue.empty() and len(parents)<240:
+        item=queue.pop()
+        cost,n=item.cost,item.node
         if cost!=costs[n]:
             continue
         if n==goal or remaining[n]<remaining[state.node]-24:
@@ -219,7 +211,7 @@ def local_detour(state, position, goal, obstacles):
                     new<=100 and clear(XYZ[n],XYZ[dest])):
                 costs[dest]=new
                 parents[dest]=n
-                heapq.heappush(queue,(new+remaining[dest],new,dest))
+                queue.push(new+remaining[dest],new,dest)
     return {}
 
 
@@ -229,7 +221,8 @@ def passing_space(state, position, other, obstacles):
     # Bound the search in world distance; a single-edge search depends on map tessellation.
     minimum=math.dist(position,other)+WIDTH*.5
     limit=WIDTH*3
-    queue=[]
+    cdef mech.Frontier queue
+    cdef mech.Waypoint item
     parent={}
     cost={}
     for entry in (state.a,state.b):
@@ -239,9 +232,10 @@ def passing_space(state, position, other, obstacles):
             continue
         cost[entry]=math.dist(position,XYZ[entry])
         parent[entry]=None
-        heapq.heappush(queue,(cost[entry],entry))
-    while queue:
-        distance,n=heapq.heappop(queue)
+        queue.push(cost[entry],cost[entry],entry)
+    while not queue.empty():
+        item=queue.pop()
+        distance,n=item.cost,item.node
         if distance!=cost[n] or distance>limit:
             continue
         if math.dist(XYZ[n],other)>minimum:
@@ -262,7 +256,7 @@ def passing_space(state, position, other, obstacles):
                 continue
             parent[dst]=n
             cost[dst]=length
-            heapq.heappush(queue,(length,dst))
+            queue.push(length,length,dst)
     return None
 
 

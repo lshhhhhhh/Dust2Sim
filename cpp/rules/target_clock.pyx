@@ -1,4 +1,5 @@
 """One visual focus per Dust2Sim actor. No new player command or RNG draw."""
+cimport mechanics as mech
 from dataclasses import dataclass
 import math
 import cover
@@ -22,10 +23,8 @@ def delay(config,gap,distance):
     if config["model"]=="fixed":
         z=config["params"][0]
     else:
-        a=math.log1p(min(53.14,abs(gap))/8.)
-        d=math.log2(max(1.,min(8.,distance/300.)))/3.
         b,x,y,i=config["params"]
-        z=b+a*x+d*(y+i*a)
+        z=mech.acquisition(gap,distance,b,x,y,i)
     return min(config["horizon"],round(250.*math.exp(z)))
 
 

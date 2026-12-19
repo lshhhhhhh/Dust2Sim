@@ -1,4 +1,5 @@
 """A radar-view 5v5 game on CS2 Dust II for meow-ai-arena's two-team interface."""
+cimport mechanics as mech
 import json
 import math
 import random
@@ -217,7 +218,10 @@ class Game:
             eligible = (u for u in units if u["side"] == 1 and u["hp"]
                         and orders.get(u["id"], ["wait"])[0] == "use"
                         and self.site_for_unit(u) == previous_site)
-            owner = min(eligible, key=lambda u: (not u["progress"], u["id"]), default=None)
+            for candidate in eligible:
+                if owner is None or mech.prefer_defuser(bool(candidate["progress"]), candidate["id"],
+                                                        bool(owner["progress"]), owner["id"]):
+                    owner = candidate
         for u in units:
             op = orders.get(u["id"], ["wait"])[0]
             site = self.site_for_unit(u)

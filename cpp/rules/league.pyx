@@ -1,4 +1,5 @@
 """Economy rounds and observer-specific flash cues for the 2D league."""
+cimport mechanics as mech
 import math
 import heapq
 import cover
@@ -39,7 +40,7 @@ EFFECT_RADIUS = FLASH_BASE_SECONDS / FLASH_SECONDS_PER_UNIT / 4.4
 def flash_seconds(distance, angle):
     """Effect length for a burst at a radar distance seen at an angle in degrees."""
     strength = next(k for limit, k in FLASH_ANGLE_BANDS if angle <= limit)
-    return max(0., (FLASH_BASE_SECONDS - FLASH_SECONDS_PER_UNIT * distance * 4.4) * strength)
+    return mech.flash(distance, strength, FLASH_BASE_SECONDS, FLASH_SECONDS_PER_UNIT, 4.4)
 TURN_SPEED = 60
 # Match the 16:9 observer projection (focal length = 2/3 of screen height).
 HALF_FOV = math.degrees(math.atan(4 / 3))
@@ -66,7 +67,7 @@ def he_damage(distance):
     d = distance * 4.4
     for (a,va),(b,vb) in zip(HE_CURVE,HE_CURVE[1:]):
         if d <= b:
-            return round(va+(vb-va)*(d-a)/(b-a))
+            return round(mech.between(d,a,va,b,vb))
     return 0
 FIRE_RADIUS = 28
 SMOKE_EXTINGUISH_RADIUS = 24
@@ -105,7 +106,7 @@ def delta_angle(target, current):
 
 def in_view(start, yaw, point):
     dx, dy = point[0]-start[0], point[1]-start[1]
-    return not (dx or dy) or abs(delta_angle(math.degrees(math.atan2(dy, dx)), yaw)) <= HALF_FOV + 1e-9
+    return mech.in_view(dx, dy, yaw, HALF_FOV + 1e-9)
 
 
 def smoke_radius(age):
@@ -113,7 +114,7 @@ def smoke_radius(age):
         return 0.
     for (a, lo), (b, hi) in zip(SMOKE_PROFILE, SMOKE_PROFILE[1:]):
         if age <= b:
-            return SMOKE_RADIUS * (lo + (hi-lo) * (age-a)/(b-a))
+            return SMOKE_RADIUS * mech.between(age,a,lo,b,hi)
     return 0.
 
 
@@ -180,7 +181,7 @@ def area_path(source,target,travel_ticks=AREA_TICKS,*,kind=None,exact=False):
         return ()
     if name or kind == "smoke" or static_visible(source,target):
         a,b=XY[source],XY[target]
-        path = tuple([round(start+(end-start)*i/travel_ticks,2) for start,end in zip(a,b)]
+        path = tuple([round(mech.between(i,0.,start,travel_ticks,end),2) for start,end in zip(a,b)]
                      for i in range(travel_ticks+1))
         # Some map anchors have sub-centipixel precision. Keep those exact on
         # the new paths without changing older helpers' rounded samples.
@@ -1206,17 +1207,13 @@ class LeagueGame(GroundGame, Game):
         # Checked against CS2 pro demos: three losses, three wins, then a loss pays 1,400.
         self.losses[side] = max(0, min(self.losses[side], 5)-2)
         self.losses[1-side] += 1
-        loss_award = min(3400,1400+500*(self.losses[1-side]-1))
         objective = reason == C4_DETONATED or reason == DEFUSED
         for u in self.units:
             if reason == ROUND_TIME_EXPIRED and u["side"] == 0 and u["hp"] > 0:
                 continue
-            award = (3500 if objective else 3250) if u["side"] == side else loss_award
-            if self.site and side == 1 and u["side"] == 0:
-                award += 600
-            if u is defuser:
-                award += 300
-            u["cash"] = min(MAX_CASH,u["cash"]+award)
+            u["cash"] = mech.settle(u["cash"], MAX_CASH, u["side"] == side, self.losses[1-side],
+                                    objective, bool(self.site and side == 1 and u["side"] == 0),
+                                    u is defuser)
 
     def result(self):
         return dict(super().result(), accounts=[

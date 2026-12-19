@@ -1,11 +1,10 @@
 """Small, deterministic Dust2Sim modifiers for visible-opponent rolls."""
+cimport mechanics as mech
 import math
 
 
 def adjust(p,offset):
-    if offset==0. or p<=0. or p>=1.:
-        return p
-    return p/(p+(1.-p)*math.exp(-offset))
+    return mech.adjust(p, offset)
 
 
 def profile(spec,name,number,distance):

@@ -1,6 +1,5 @@
 """Portable directed navigation and static visibility on the extracted Dust II map."""
 import gzip
-import heapq
 import math
 import sys
 from array import array
@@ -8,6 +7,7 @@ from itertools import accumulate
 from functools import lru_cache
 from pathlib import Path
 
+import _dust2sim_physics as physics
 import window_route
 
 
@@ -111,19 +111,7 @@ SMOKE_SPOTS = {"A_SHORT": smoke_landing(1587)}
 def routing(goal):
     # Reverse Dijkstra gives one consistent, length-weighted route from every source.
     goal = WALK_GOAL[goal]
-    distance = {goal: 0.0}
-    toward = {goal: goal}
-    queue = [(0.0, goal)]
-    while queue:
-        cost, node = heapq.heappop(queue)
-        if cost != distance[node]:
-            continue
-        for src, length in REVERSE[node]:
-            total = cost+length
-            if total < distance.get(src, math.inf):
-                distance[src], toward[src] = total, node
-                heapq.heappush(queue,(total,src))
-    return toward,distance
+    return physics.routing(REVERSE, goal)
 
 
 def directions(goal):

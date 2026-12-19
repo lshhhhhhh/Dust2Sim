@@ -1,4 +1,5 @@
 """Walk a segment across measured ground, following one continuous floor layer."""
+cimport mechanics as mech
 import gzip
 import hashlib
 import math
@@ -41,7 +42,7 @@ def load_floors(name):
 
 def height(layer,x,y):
     a,b,c,d = layer
-    return (1-y)*((1-x)*a+x*b)+y*((1-x)*c+x*d)
+    return mech.floor_height(a,b,c,d,x,y)
 
 
 coarse = load_floors('ramp-tiles.bin.gz')
