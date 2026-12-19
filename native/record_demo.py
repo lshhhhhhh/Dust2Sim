@@ -186,7 +186,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
                 yaw=math.degrees(math.atan2(dy,dx))
                 pitch=-math.degrees(math.atan2(dz,math.hypot(dx,dy)))
             actors.append([*[round(x,2) for x in (*pos,pitch,yaw)],u[2]])
-            choices={"awp":"awp","rifle":"ak47" if i<5 else "m4a1","smg":"mac10" if i<5 else "mp9",
+            choices={"awp":"awp","deagle":"deagle","rifle":"ak47" if i<5 else "m4a1","smg":"mac10" if i<5 else "mp9",
                      "pistol":"glock" if i<5 else ("usp_silencer" if "shot_offsets_ms" in frame else "hkp2000")}
             guns.append("weapon_"+choices[kit[1]])
         clip.append(dict(p=actors,guns=guns,shots=[[s[0],s[1],s[4]] for s in frame["shots"]]))

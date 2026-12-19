@@ -362,6 +362,57 @@ public partial class DustReplay : BasePlugin
 
     public override void OnAllPluginsLoaded(bool hotReload) => controls = Bots.Get();
 
+    // In the offline re-enactment each Deagle generates a different kick in
+    // each take. Sample this take before the replay camera eases into a shot.
+    private void StagePistolView(int tick)
+    {
+        if (measureRecoil) return;
+        const int lead = 5;
+        foreach (var shot in timedFire[tick+lead])
+        {
+            if (shot[3].GetString() != "weapon_deagle") continue;
+            int seat = shot[1].GetInt32();
+            int gap = ticks+lead-lastBurstShot[seat];
+            if (gap <= lead || gap > 48) continue;
+            var actor = actors[seat];
+            var pawn = actor.PlayerPawn.Value;
+            var punch = pawn?.AimPunchServices;
+            if (punch == null || pawn.WeaponServices?.ActiveWeapon.Value?.DesignerName != "weapon_deagle") continue;
+            var angle = punch.PredictableBaseAngle;
+            var speed = punch.PredictableBaseAngleVel;
+            float x = angle.X, y = angle.Y, vx = speed.X, vy = speed.Y;
+            // The sampled base can refresh between bullets. In this 64 Hz recorder
+            // it is stamped two ticks past the server command. Use the actual base
+            // timestamp and the sub-tick phase measured in the pistol fixture.
+            const int commandDelay = 2;
+            const float phase = .35f;
+            long sinceBase = (long)actor.TickBase - punch.PredictableBaseTick + lead + commandDelay;
+            if (sinceBase < 1 || sinceBase > 48) continue;
+            float age = sinceBase - punch.PredictableBaseTickInterpAmount + phase;
+            // Integrate the two-dimensional camera spring with a midpoint velocity.
+            // These coefficients only affect the offline camera, never referee shots.
+            while (age > 0)
+            {
+                float dt = Math.Min(1f, age)/64f;
+                float radius = MathF.Sqrt(x*x + y*y);
+                float k = Math.Max(0f, MathF.Exp(-8f*dt) - 18f*dt/Math.Max(radius, .00001f));
+                float h = MathF.Exp(-2.25f*dt);
+                x = x*k + vx*h*dt;
+                y = y*k + vy*h*dt;
+                vx *= h*h;
+                vy *= h*h;
+                age -= 1f;
+            }
+            recoilSample ??= new Vector();
+            recoilSample.X = -2f*x;
+            recoilSample.Y = -2f*y;
+            recoilSample.Z = tick + lead;
+            script.Teleport(recoilSample,null,null);
+            script.AcceptInput("RunScriptInput",activator:pawn,caller:script,value:"pistol_view");
+            if (auditCamera) Log(FormattableString.Invariant($"pistol_view {tick+lead} {seat} {-2f*x:F4} {-2f*y:F4} {gap} {sinceBase}"));
+        }
+    }
+
     // The judge supplies the intended aim. Reconstruct a small delayed mouse
     // correction from this pawn's own engine punch, in absolute view angles.
     private void ApplySprayControl()
@@ -619,6 +670,7 @@ public partial class DustReplay : BasePlugin
             ReplayScopes(ticks - FirstTick);
             if(timedFire != null)
             {
+                StagePistolView(ticks-FirstTick);
                 foreach(var shot in timedFire[ticks-FirstTick])
                 {
                     int seat = shot[1].GetInt32();

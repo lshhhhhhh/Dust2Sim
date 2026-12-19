@@ -1,5 +1,5 @@
 {
-  "format": "dust-pro-seven-angle-1",
+  "format": "dust-pro-angle-2",
   "features": [
     "intercept",
     "distance",
@@ -207,6 +207,29 @@
         "history": 0.2073275742554867
       },
       "constant": 0.7063953488372093
+    },
+    "Desert Eagle": {
+      "kind": "recent",
+      "coefficients": [
+        -1.1909058976860072,
+        -0.7185049314482327,
+        -0.2977014489750772,
+        -0.11988688756527877,
+        -0.6924466547511495,
+        -1.4773236570683448
+      ],
+      "train_n": 164,
+      "train_hits": 56,
+      "train_hitgroups": [
+        23,
+        23,
+        6,
+        0,
+        3,
+        0,
+        1
+      ],
+      "constant": 0.3424242424242424
     }
   },
   "source_manifest_sha256": "a4dd1573f25796fb743d260c2fc5a4a4f5a104f507350b9551f5e452ebd0d193"

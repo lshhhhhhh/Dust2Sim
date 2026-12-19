@@ -277,12 +277,13 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.2.0", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.2.1", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
                     shop=dict(grenade_limits=GRENADE_LIMITS.copy(), total_grenades=TOTAL_GRENADES,
-                              ordered_items=True, transferable=sorted(TRANSFERABLE)),
+                              ordered_items=True, transferable=sorted(TRANSFERABLE),
+                              slots={k:w.slot for k,w in WEAPONS.items()}),
                     aim_turn_deg_per_tick=TURN_SPEED, horizontal_fov_deg=2*HALF_FOV,
                     fire_cycle_ms={k:w.cycle_ms for k,w in WEAPONS.items()},
                     timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,

@@ -1,4 +1,4 @@
-"""Per-shot hit probability fitted on CS2 professional Dust II shots (seven weapons).
+"""Per-shot hit probability fitted on CS2 professional Dust II shots (eight weapons).
 
 pro_aim_models.json holds one logistic model per weapon, fitted on 27 pro demos,
 checked on 16 held-out and 9 independent demos.
@@ -29,9 +29,11 @@ FEATURES = ("intercept", "distance", "shooter_speed", "target_speed", "cover",
             "recent_yaw", "followup", "early_yaw", "held", "tracked")
 WIDTH = {"geometry": 5, "recent": 6, "preaim": 8, "history": 10}
 ARTIFACT = json.loads((ASSETS.parent / "pro_aim_models.json").read_text("utf-8"))
-if ARTIFACT["format"] != "dust-pro-seven-angle-1" or tuple(ARTIFACT["features"]) != FEATURES:
+if ARTIFACT["format"] != "dust-pro-angle-2" or tuple(ARTIFACT["features"]) != FEATURES:
     raise ValueError("Unknown shot model")
 MODELS = ARTIFACT["models"]
+if set(MODELS) != {name for gun in WEAPONS.values() for name in gun.names}:
+    raise ValueError("Every weapon must have a calibrated shot model")
 RECOVERY = json.loads((ASSETS.parent / "item_state.json").read_bytes())
 item_state.check(RECOVERY,set(MODELS)-{"AWP"})
 TRACKER = json.loads((ASSETS.parent / "tracking.json").read_bytes())

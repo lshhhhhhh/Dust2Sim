@@ -84,6 +84,17 @@ const smooth=u=>u*u*(3-2*u);
 
 // Mouse input trails the native impulse, meets the next shot, then releases.
 // Both components are measured in the rehearsal of this exact weapon sequence.
+Instance.OnScriptInput("pistol_view",({activator,caller})=>{
+    if (!activator || !caller) return;
+    const seat=players.indexOf(activator);
+    if (seat<0) return;
+    const change=caller.GetAbsOrigin();
+    const next=shotTracks[seat][cursors[seat]];
+    // Reuse the same easing and release as the measured two-pass camera.
+    if (next && next[3]==="weapon_deagle" && next[0]===Math.round(change.z))
+        next[7]=[change.x,change.y];
+});
+
 function recoilHand(prev,next,age,lead) {
     const from=prev?.[7] || neutralHand, to=next?.[7] || neutralHand;
     if (lead===0) return to;
@@ -220,8 +231,16 @@ Instance.OnScriptInput("sightline",()=>{
     }
 });
 
+// Source 2 registers the USP-S under its base pistol entity. Check the model
+// as well, so we never put the suppressed finish on a legacy P2000.
+function matchesGun(gun, name) {
+    const id = gun?.GetClassName();
+    return id === name || (name === "weapon_usp_silencer" && id === "weapon_hkp2000"
+        && gun.GetModelName().includes("usp"));
+}
+
 function equipRecordedGun(pawn, name) {
-    if (pawn.GetActiveWeapon()?.GetClassName() === name) return;
+    if (matchesGun(pawn.GetActiveWeapon(), name)) return;
     const carried = pawn.FindWeapon(name);
     if (carried) {
         pawn.SwitchToWeapon(carried);
@@ -277,7 +296,7 @@ function applyFinish(pawn, seat, name) {
     const model = finishes[finishes.length === 10 ? seat : Math.floor(seat/5)]?.[name];
     if (!model) return;
     const gun = pawn.GetActiveWeapon();
-    if (gun?.GetClassName() === name && gun.GetModelName() !== model) {
+    if (matchesGun(gun, name) && gun.GetModelName() !== model) {
         gun.SetModel(model);
         Instance.Msg("DUST_FINISH "+seat+" "+gun.GetModelName());
     }

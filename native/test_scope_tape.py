@@ -14,7 +14,7 @@ def snapshot(t, active, shot=None):
 
 class ScopeTrackTests(unittest.TestCase):
     def test_replay_revision_compatibility(self):
-        for revision in ("1.1.3", "1.1.4", "1.1.4-recovery-index", "1.1.5", "1.1.6", "1.1.7-dev.1", "1.1.7", "1.2.0"):
+        for revision in ("1.1.3", "1.1.4", "1.1.4-recovery-index", "1.1.5", "1.1.6", "1.1.7-dev.1", "1.1.7", "1.2.0", "1.2.1"):
             self.assertTrue(uses_auto_zoom({"rules_revision": revision}))
         for revision in ("1.1.2", "1.1.4-unknown", None):
             self.assertFalse(uses_auto_zoom({"rules_revision": revision}))

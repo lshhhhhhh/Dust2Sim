@@ -6,6 +6,8 @@ Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in P
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
+**1.2.1** adds the Desert Eagle. Both sides can spend $700 with `["buy","deagle"]` and keep their primary. The pistol supports teammate transfers, saves and native DEM playback. Its shot and recovery parameters were calibrated on professional Dust II demos. Existing player scripts can run unchanged.
+
 **1.2.0** ships a [C++17 and Cython referee](cpp/README.md). Python player scripts, map data and replay formats stay compatible. A teammate blocking an Xbox landing no longer causes an out-of-range trajectory read. Smoke can hide an incoming flashbang, but its burst can still blind players through smoke. Solid cover still blocks the burst. These fixes can change the outcome of rerun matches.
 
 **1.1.7** connects Mid Doors and A Short via Xbox in both directions. Use `map_dust2.XBOX` to stop on top of the box. Blind shots at a heard defuse position are capped at 1% per bullet when smoke blocks sight. New DEM recordings also improve small camera turns and flashbang visibility.
@@ -18,11 +20,11 @@ This release includes the visibility, smoke and single-player defuse changes fro
 
 ## Run your first round
 
-Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. The commands below install a prebuilt engine for Windows x64. Recording a DEM also requires a local CS2 server.
+Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. The commands below install the prebuilt engine for Windows x64. Recording a DEM also requires a local CS2 server.
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.2.0/dust2sim_engine-1.2.0-cp312-cp312-win_amd64.whl#sha256=62e19b83f0b16a53a9e4cf660a26fd5af050061760fe59ea8820a600f4d317d5"
+.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.2.1/dust2sim_engine-1.2.1-cp312-cp312-win_amd64.whl#sha256=6ed19fedcd30a585dba1e4f01c37a1e272c5e460a3d2e82e119106535a7d8192"
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```

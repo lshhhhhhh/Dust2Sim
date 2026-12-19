@@ -10,7 +10,7 @@
 
 安装器从 Dust2Sim 发布页读取 10 张预计算表，从 AWPy 的几何数据包读取 `de_dust2.mesh`。它在临时目录中逐个检查 SHA-256，全部通过后一次性安装到 `dust2/`。已有地图时，重复执行会复用本地文件。[11 项文件清单](../tools/map-files.json)
 
-裁判继续使用原始的 11 个输入文件。基础图 `navigation.json` 的哈希还用于验证斜坡和侧移数据。安装器根据 [B 窗和 Xbox 的通行数据](../window_route.py) 生成两份导航图。1.1.1 至 1.1.6 版回放使用 `dust2/navigation-1.1.1.json`，1.1.7 和 1.2.0 使用含 Xbox 路线的 `dust2/navigation-1.1.7.json`。从旧版升级时，首次开局也会生成当前版本的导航图。只读环境请在设为只读前运行安装命令。脚本从回合头的 `navigation` 字段获取实际使用的文件名。
+裁判继续使用原始的 11 个输入文件。基础图 `navigation.json` 的哈希还用于验证斜坡和侧移数据。安装器根据 [B 窗和 Xbox 的通行数据](../window_route.py) 生成两份导航图。1.1.1 至 1.1.6 版回放使用 `dust2/navigation-1.1.1.json`，1.1.7、1.2.0 和 1.2.1 使用含 Xbox 路线的 `dust2/navigation-1.1.7.json`。从旧版升级时，首次开局也会生成当前版本的导航图。只读环境请在设为只读前运行安装命令。脚本从回合头的 `navigation` 字段获取实际使用的文件名。
 
 如果自动下载受阻，可以手动下载 [Dust2Sim 模拟器数据表](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip) 和 [AWPy geometry.zip](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip)。把两个 ZIP 放在仓库根目录，直接运行以下命令。
 

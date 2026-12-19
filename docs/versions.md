@@ -2,6 +2,7 @@
 
 | 看到的值 | 含义 |
 | --- | --- |
+| `Dust2Sim 1.2.1`、Git 标签 `v1.2.1`、`rules_revision: "1.2.1"` | 增加副武器 Desert Eagle，支持购买、交接、保枪和原生 DEM。沿用 1.2.0 的地图。 |
 | `Dust2Sim 1.2.0`、Git 标签 `v1.2.0`、`rules_revision: "1.2.0"` | [裁判改为 C++ 扩展](../cpp/README.md)，保留 Python 选手接口。修复 Xbox 等跳跃在落点被队友挡住时的轨迹越界。烟雾仍能遮住来闪提示，爆闪只受实体遮挡、距离和朝向影响。 |
 | `Dust2Sim 1.1.7`、Git 标签 `v1.1.7`、`rules_revision: "1.1.7"` | 中门与 A 小可以经 Xbox 双向通行，新增箱顶目标 `xbox`。烟雾完全挡住视线时，拆包声仍提供原始位置，听声盲射的单发命中率最高为 1%。仅凭声音获得的接触显示零暴露。新录制的 DEM 改进了小角度转头和闪光弹的显示。 |
 | `Dust2Sim 1.1.6`、`rules_revision: "1.1.6"` | 标准投掷按区域、道具和落点查表。新增首拍 `board.utility.lineups` 和每拍 `me.lineups`。回放按每颗道具的 `travel_ticks` 还原飞行时间，旧回放保留原计时。 |

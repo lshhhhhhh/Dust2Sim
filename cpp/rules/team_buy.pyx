@@ -1,13 +1,14 @@
 """Two-second team shop. Seat numbers are absolute within the current side."""
-from loadout import GRENADE_LIMITS, PRICES, TOTAL_GRENADES, WEAPONS, magazine, price, purchase
+from loadout import GRENADE_LIMITS, PRICES, TOTAL_GRENADES, WEAPONS, equip_sidearm, magazine, price, purchase
 
 BUY_TICKS = 10
 PRIMARY = frozenset(k for k, gun in WEAPONS.items() if gun.slot == "primary")
-TRANSFERABLE = PRIMARY | GRENADE_LIMITS.keys()
+SIDEARMS = frozenset(k for k, gun in WEAPONS.items() if gun.slot == "secondary" and gun.price)
+TRANSFERABLE = PRIMARY | SIDEARMS | GRENADE_LIMITS.keys()
 
 
 def teammate_stock(unit):
-    return {key: unit[key] for key in ("cash", "primary", *GRENADE_LIMITS)}
+    return {key: unit[key] for key in ("cash", "primary", "secondary", *GRENADE_LIMITS)}
 
 
 def transfer(donor, receiver, item, buy):
@@ -15,10 +16,12 @@ def transfer(donor, receiver, item, buy):
         return "invalid_teammate"
     if item not in TRANSFERABLE:
         return "not_transferable"
-    gun = item in PRIMARY
-    if gun and receiver["primary"] is not None:
+    slot = WEAPONS[item].slot if item in WEAPONS else None
+    if slot == "primary" and receiver["primary"] is not None:
         return "primary_filled"
-    if not gun:
+    if slot == "secondary" and receiver["secondary"] != "pistol":
+        return "secondary_filled"
+    if not slot:
         if receiver[item] >= GRENADE_LIMITS[item]:
             return "item_full"
         if sum(receiver[k] for k in GRENADE_LIMITS) >= TOTAL_GRENADES:
@@ -27,9 +30,15 @@ def transfer(donor, receiver, item, buy):
         if donor["cash"] < price(donor["side"], item):
             return "insufficient_cash"
         donor["cash"] -= price(donor["side"], item)
-    elif (donor["primary"] != item if gun else not donor[item]):
+    elif (donor[slot] != item if slot else not donor[item]):
         return "not_owned"
-    if gun:
+    if slot == "secondary":
+        if buy:
+            equip_sidearm(receiver, item)
+        else:
+            equip_sidearm(receiver, item, donor["ammo"][item], donor["reserve"][item])
+            equip_sidearm(donor, "pistol")
+    elif slot == "primary":
         if buy:
             rounds = magazine(item, receiver["side"])
             reserve = WEAPONS[item].reserve_clips[receiver["side"]] * rounds
@@ -66,7 +75,7 @@ def shop_tick(game, orders):
             actors.append((uid, action))
     # Rotate the first local seat on each tick. A received item can only be
     # handed on by a seat that already owned that item when it placed its order.
-    owned = {uid: (game.units[uid]["primary"] == item if item in PRIMARY
+    owned = {uid: (game.units[uid][WEAPONS[item].slot] == item if item in WEAPONS
                    else bool(game.units[uid].get(item))) for uid, (_, _, item) in actors}
     first = (game.priority_offset + game.turn) % 5
     for uid, (op, target, item) in sorted(actors, key=lambda row: (row[0] % 5 - first) % 5):

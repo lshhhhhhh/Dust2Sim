@@ -6,6 +6,8 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
 
+**1.2.1** 新增沙鹰。双方花 700 就能用 `["buy","deagle"]` 更换副武器，可以同时携带步枪。支持队内发枪、存活保枪和原生 DEM 回放。沙鹰使用职业 Dust II 录像单独拟合的射击与恢复参数。旧脚本无须修改。[选手指令](docs/protocol.md)
+
 **1.2.0** 使用 [C++17 和 Cython 编译的裁判](cpp/README.md)，沿用 Python 选手脚本、地图和回放格式。队友堵住 Xbox 落点时，后面的选手会在碰撞边界停住，落点空出后继续前进。烟雾会遮住飞行中的闪光弹，爆闪仍可致盲。实体墙仍能挡闪。重跑旧比赛时，这两项修复可能影响赛果。
 
 **1.1.7** 中门和 A 小可经 [Xbox](docs/protocol.md#中门经-xbox-上-a-小) 双向通行，用 `map_dust2.XBOX` 可以停在箱顶。守包人听见拆包声时，如果烟雾挡住视线，盲射的单发命中率最高为 1%。新录制的 DEM 还改进了小角度转头和闪光弹的显示。
@@ -22,7 +24,7 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.2.0/dust2sim_engine-1.2.0-cp312-cp312-win_amd64.whl#sha256=62e19b83f0b16a53a9e4cf660a26fd5af050061760fe59ea8820a600f4d317d5"
+.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.2.1/dust2sim_engine-1.2.1-cp312-cp312-win_amd64.whl#sha256=6ed19fedcd30a585dba1e4f01c37a1e272c5e460a3d2e82e119106535a7d8192"
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```

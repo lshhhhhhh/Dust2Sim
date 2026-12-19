@@ -11,7 +11,8 @@ from loadout import WEAPONS
 from map_dust2 import AIR_NEXT, EDGES, JUMP_STEPS, JUMP_TAKEOFF, XYZ, routing
 
 
-RUN_SPEED = {"pistol": (240,240), "smg": (240,240), "rifle": (215,225), "awp": (200,200)}
+RUN_SPEED = {"pistol": (240,240), "smg": (240,240), "rifle": (215,225), "awp": (200,200),
+             "deagle": (230,230)}
 WALK_RATIO = .52
 STEP_MS = 25
 ACCELERATE = 5.5

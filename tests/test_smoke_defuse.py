@@ -42,7 +42,7 @@ def contact(game):
 class SmokeDefuseTests(unittest.TestCase):
     def test_limit_for_both_ends_and_between_them(self):
         for cloud in (SHOOTER, MIDDLE, SITE):
-            for gun in ("pistol", "smg", "rifle", "awp"):
+            for gun in ("pistol", "deagle", "smg", "rifle", "awp"):
                 with self.subTest(cloud=cloud, gun=gun):
                     g, u, v = defuse(cloud, gun)
                     self.assertFalse(g.sees_player(u, v))

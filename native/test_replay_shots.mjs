@@ -8,6 +8,17 @@ const source = readFileSync(new URL('./replay.js', import.meta.url),'utf8').repl
 const code = source.replace('/*__FRAMES__*/[]','/*__FRAMES__*/[{}]');
 const weapon = {GetData:()=>({GetRange:()=>8192,GetRangeModifier:()=>1,GetDamage:()=>1,GetPenetration:()=>1})};
 
+test('USP-S shares a base entity with the P2000 but retains its own model',()=>{
+    const matches=vm.runInNewContext(code+'\nmatchesGun',{Instance:{OnScriptInput(){}}});
+    const gun=(id,model)=>({GetClassName:()=>id,GetModelName:()=>model});
+    const usp='weapon_usp_silencer';
+    assert.equal(matches(gun('weapon_hkp2000','models/weapons/w_pist_usp_silencer.vmdl'),usp),true);
+    assert.equal(matches(gun('weapon_hkp2000','models/weapons/w_pist_hkp2000.vmdl'),usp),false);
+    assert.equal(matches(gun('weapon_deagle',''),'weapon_deagle'),true);
+    assert.equal(matches(gun('weapon_glock',''),'weapon_deagle'),false);
+    assert.equal(matches(undefined,usp),false);
+});
+
 test('a staged turn follows its signed arc only on the marked seat and interval',()=>{
     const p=Array.from({length:10},(_,i)=>[0,0,0,0,0,i<2 ? 100 : 0]);
     const frames=[
@@ -45,6 +56,25 @@ test('walking pre-aim crosses the yaw wrap smoothly and meets adjacent actions a
     }
     assert.ok(Math.abs(look(b,c,undefined,1).yaw-175)<1e-7);
     assert.equal(look(b,c,undefined,1).pitch,-6);
+});
+
+test('a studio pistol sample only updates the matching Deagle view and tick',()=>{
+    const callbacks={};
+    const Instance={OnScriptInput:(name,cb)=>{callbacks[name]=cb;}};
+    const shot=(seat,gun)=>[30,seat,6,gun,7,true,[100,0,52],[1,.2]];
+    const frames=[{fire:[shot(0,'weapon_deagle'),shot(1,'weapon_glock')]}];
+    const actors=[{},{}];
+    const track=vm.runInNewContext(source.replace('/*__FRAMES__*/[]',JSON.stringify(frames))+
+        '\nplayers.push(...actors); shotTracks;', {Instance,actors});
+    const report=(activator,tick)=>callbacks.pistol_view({activator,
+        caller:{GetAbsOrigin:()=>({x:1.75,y:-.3,z:tick})}});
+    for(const [actor,tick] of [[actors[0],31],[actors[1],30],[{},30]])report(actor,tick);
+    assert.deepEqual(Array.from(track[0][0][7]),[1,.2]);
+    assert.deepEqual(Array.from(track[1][0][7]),[1,.2]);
+    report(actors[0],30);
+    assert.deepEqual(Array.from(track[0][0][7]),[1.75,-.3]);
+    assert.equal(track[0][0][0],30);
+    assert.equal(track[0][0][5],true);
 });
 
 test('mouse input follows a burst, meets the next recoil offset and releases after it',()=>{

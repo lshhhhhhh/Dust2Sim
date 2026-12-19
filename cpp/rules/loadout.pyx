@@ -32,6 +32,10 @@ WEAPONS = {
                     (2700, 2900), (30, 30), (3, 4)),
     "awp": Weapon(("AWP",)*2, "primary", 4750, 5, 135, (1455,1455), (.77,.95,.98), 100, 12, 4, .75,
                   (4750, 4750), (5, 5), (2, 2)),
+    # Visible opponents use the fitted model. The legacy fallback and
+    # through-player limits follow the shared sidearm rules.
+    "deagle": Weapon(("Desert Eagle",)*2, "secondary", 700, 7, 53, (225,225), (.93,.82,.58), 300, 75, 2, .4,
+                     (700, 700), (7, 7), (3, 3)),
 }
 # Per-hit damage from CS2 2000952 weapons.vdata, T variant then CT variant:
 # (base damage, headshot multiplier, armor ratio, damage kept per 500 units).
@@ -41,6 +45,7 @@ BALLISTICS = {
     "smg": ((29, 4., 1.15, .80), (26, 4., 1.20, .87)),      # MAC-10, MP9
     "rifle": ((36, 4., 1.55, .98), (33, 4., 1.40, .97)),    # AK-47, M4A4
     "awp": ((115, 4., 1.95, .99), (115, 4., 1.95, .99)),
+    "deagle": ((53, 3.9, 1.864, .85),)*2,
 }
 # CS2 hitgroup codes: 1 head, 2 chest, 3 stomach, 4/5 arms, 6/7 legs, 8 neck.
 HITGROUP_MULTIPLIER = {2: 1., 3: 1.25, 4: 1., 5: 1., 6: .75, 7: .75}
@@ -52,6 +57,9 @@ HIT_LOCATIONS = {
     "smg": {1: .26, 2: .50, 3: .09, 4: .01, 5: .085, 6: .025, 7: .03},
     "rifle": {1: .215, 2: .47, 3: .16, 4: .025, 5: .07, 6: .03, 7: .03},
     "awp": {1: .13, 2: .48, 3: .22, 4: .04, 5: .09, 6: .02, 7: .02},
+    # 56 screened training hits with a half count per region. The
+    # continuous item model also adjusts head share by recovery and range.
+    "deagle": {g:(n+.5)/59.5 for g,n in enumerate((23,23,6,0,3,0,1),1)},
 }
 
 
@@ -101,9 +109,24 @@ def wallet(unit):
     return result
 
 
+def equip_sidearm(unit, item, rounds=None, reserve=None):
+    """Replace one pistol slot without touching a rifle or its remaining rounds."""
+    old = unit["secondary"]
+    if unit["gun"] == old:
+        unit["gun"] = item
+    unit["secondary"] = item
+    unit["ammo"].pop(old, None)
+    unit["reserve"].pop(old, None)
+    side = unit["side"]
+    full = magazine(item, side)
+    unit["ammo"][item] = full if rounds is None else rounds
+    unit["reserve"][item] = full * WEAPONS[item].reserve_clips[side] if reserve is None else reserve
+
+
 def issue_ammo(unit):
-    # Saved accounts from the previous rules may carry a retired sidearm.
-    unit["secondary"] = "pistol"
+    sidearm = WEAPONS.get(unit.get("secondary"))
+    if sidearm is None or sidearm.slot != "secondary":
+        unit["secondary"] = "pistol"
     guns = [key for key in (unit["primary"], unit["secondary"]) if key]
     unit["gun"] = guns[0]
     unit["ammo"] = {key: magazine(key, unit["side"]) for key in guns}
@@ -125,7 +148,7 @@ def purchase(unit, items, receipt=None, *, primary_locked=False):
     bought = False
     primary_bought = False
     for item in items:
-        slot = "primary" if item in WEAPONS else item
+        slot = WEAPONS[item].slot if item in WEAPONS else item
         reason = "bought"
         if item not in PRICES:
             reason = "unknown_item"
@@ -137,15 +160,21 @@ def purchase(unit, items, receipt=None, *, primary_locked=False):
             reason = "grenades_full"
         elif slot == "primary" and (primary_locked or primary_bought or unit[slot] == item):
             reason = "primary_filled"
+        elif slot == "secondary" and unit[slot] != "pistol":
+            reason = "secondary_filled"
         elif ((item == "armor" and unit[item] >= 100) or (item == "defuse_kit" and unit[item])
               or (item == "helmet" and unit.get("helmet") and unit["armor"] >= 100)):
             reason = "item_full"
         elif unit["cash"] < item_price(unit, item):
             reason = "insufficient_cash"
         else:
+            if item in WEAPONS and "ammo" not in unit:
+                issue_ammo(unit)
             if slot == "primary":
                 unit[slot] = item
                 primary_bought = True
+            elif slot == "secondary":
+                equip_sidearm(unit, item)
             elif item == "flash":
                 unit[item] += 1
             elif item == "helmet":
@@ -162,5 +191,11 @@ def purchase(unit, items, receipt=None, *, primary_locked=False):
         if receipt is not None:
             receipt.append([item, reason])
     if primary_bought:
-        issue_ammo(unit)
+        # A primary purchase must not replenish a previously handed-off pistol.
+        unit["gun"] = gun = unit["primary"]
+        side = unit["side"]
+        full = magazine(gun, side)
+        secondary = unit["secondary"]
+        unit["ammo"] = {gun: full, secondary: unit["ammo"][secondary]}
+        unit["reserve"] = {gun: full*WEAPONS[gun].reserve_clips[side], secondary: unit["reserve"][secondary]}
     return bought or not items
