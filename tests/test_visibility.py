@@ -13,6 +13,9 @@ from team_buy import BUY_TICKS
 
 class VisionTests(unittest.TestCase):
     def setUp(self):
+        self.reset_game()
+
+    def reset_game(self):
         g = self.g = SeatGame(10, 47)
         for _ in range(BUY_TICKS):
             g.step({})
@@ -27,6 +30,36 @@ class VisionTests(unittest.TestCase):
 
     def contacts(self):
         return [p for p in self.g.observe(0)["contacts"] if p["id"] == 5]
+
+    def flash(self, origin, target, *, smoke=True, back=False):
+        self.reset_game()
+        self.place(origin, target)
+        if back:
+            self.u["yaw"] = (self.u["yaw"] + 180) % 360
+        g = self.g
+        if smoke:
+            g.smoke[target] = g.turn + SMOKE_TICKS - 8
+        g.flashes.append(dict(id=77, owner=5, start=g.turn, path=[target]*3, first_seen={}))
+        g.step({})
+        cues = g.observe(0)["me"]["cues"]
+        burst = g.step({})["bursts"][0]
+        return cues, burst, (self.u["blind_until"], self.u["flash_fade_until"])
+
+    def test_smoke_hides_cue_but_not_burst(self):
+        cues, burst, duration = self.flash(7000, 7003, smoke=False)
+        self.assertTrue(cues)
+        self.assertGreater(burst["affected"][0], 0)
+        hidden, through, actual = self.flash(7000, 7003)
+        self.assertFalse(hidden)
+        self.assertNotIn(0, through["notice"])
+        self.assertEqual(actual, duration)
+        self.assertEqual(through["affected"][0], burst["affected"][0])
+        self.assertEqual(self.flash(7000, 7003, back=True)[1]["affected"][0], 0)
+
+    def test_solid_cover_still_blocks_flash(self):
+        _, burst, duration = self.flash(1053, 5183)
+        self.assertNotIn(0, burst["affected"])
+        self.assertEqual(duration, (0, 0))
 
     def test_screen_edges_and_yaw_wrap(self):
         # 1920x1080, focal length 720. Both edge pixels are inside.

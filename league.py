@@ -276,7 +276,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.1.7", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.2.0", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
@@ -354,13 +354,16 @@ class LeagueGame(GroundGame, Game):
     def node_in_view(self, u, node):
         return u["blind_until"] <= self.turn and in_view(self.coordinate(u), u["yaw"], XYZ[node])
 
-    def clear_node(self, u, node, *, exclude=None):
+    def terrain_clear(self, u, node):
         origin = self.coordinate(u)
         if tuple(origin) == tuple(XYZ[u["pos"]]):
-            if not static_visible(u["pos"], node):
-                return False
-        elif not cover.silhouette(tuple(origin), tuple(XYZ[node])):
+            return static_visible(u["pos"], node)
+        return bool(cover.silhouette(tuple(origin), tuple(XYZ[node])))
+
+    def clear_node(self, u, node, *, exclude=None):
+        if not self.terrain_clear(u, node):
             return False
+        origin = self.coordinate(u)
         return not any(c.blocks(cover.eye(origin), cover.eye(XYZ[node]))
                        for n,c in self.cloud_field() if n != exclude)
 
@@ -1164,7 +1167,9 @@ class LeagueGame(GroundGame, Game):
             for u in self.units:
                 if not u["hp"] or math.dist(XYZ[u["pos"]],XYZ[node]) > EFFECT_RADIUS:
                     continue
-                if not self.clear_node(u,node):
+                # Smoke can hide an incoming flash, but only solid cover
+                # occludes its burst. Do not reveal a hidden cue to the seat.
+                if not self.terrain_clear(u,node):
                     continue
                 effect = flash_seconds(math.dist(XYZ[u["pos"]],XYZ[node]), self.angle_to(u,node))
                 if not effect:

@@ -87,6 +87,34 @@ class WindowTests(unittest.TestCase):
 
 
 class XboxTests(unittest.TestCase):
+    def test_teammate_clips_final_landing_then_moves_away(self):
+        game = SeatGame(10, 423)
+        for _ in range(BUY_TICKS):
+            game.step({})
+        # The runner sees node 7003 as free of the landing, but the actual
+        # teammate's feet still overlap a small part of the last sample.
+        for i, rail in enumerate((Rail(XBOX, XBOX, 0., 0.), Rail(7000, 7003, .78, 0.))):
+            game.units[i]["pos"] = rail.node
+            game.rails[i] = rail
+            game.coords[i] = rail.point()
+        orders = {0: {"action": ["move", ENTRANCES["short"]]}}
+        for _ in range(8):
+            game.step(orders)
+        self.assertIn(0, game.blocked)
+        self.assertLess(game.coords[0][0], XYZ[7000][0])
+        self.assertAlmostEqual((game.coords[1][0]-game.coords[0][0])*4.4, 32.)
+        for _ in range(12):
+            game.step({**orders, 1: {"action": ["move", ENTRANCES["short"]]}})
+        self.assertGreater(game.coords[0][0], XYZ[7000][0])
+
+    def test_last_fraction_of_each_track_settles_at_rest(self):
+        for (a, b), samples in route.TRACKS.items():
+            with self.subTest(edge=(a, b)):
+                state = Rail(a, b, 1. - .2/(len(samples)-1), 0.)
+                result = advance(state, b, 240, 240, {}, lambda _: True)
+                self.assertEqual(result, Rail(a, b, 1., 0.))
+                self.assertEqual(result.point(), samples[-1])
+
     def test_board_and_archived_navigation(self):
         board = json.loads(SeatGame(10, 423).encode(5))["board"]
         self.assertEqual(board["entrances"]["xbox"], XBOX)

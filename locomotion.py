@@ -90,6 +90,11 @@ def advance(state, goal, maximum, cap, detour, jump_allowed):
         if track:
             n = len(track)-1
             i = round(f*n)
+            # A body contact can project the feet a fraction short of the
+            # landing even though the nearest sample is the final one.
+            # Ask to finish this edge at rest, still subject to collision.
+            if i >= n:
+                return Rail(a,b,1.,0.)
             speed = math.dist(track[i][:2],track[i+1][:2])*SCALE*1000/STEP_MS
             return Rail(a,b,(i+1)/n,speed)
         # Archived jump links are sampled every decision tick. Keep their native airtime.
