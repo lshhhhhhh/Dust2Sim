@@ -2,7 +2,7 @@
 import argparse
 from collections import Counter
 from camera_turns import stage_turns, turn_report
-from scope_tape import audit_scopes, scope_track
+from scope_tape import audit_scopes, scope_track, stage_lateral_misses
 from smoke_cues import native_smoke_cues, recording_frames, verify_smoke_timing
 from spawn_vaults import repair_spawn_vaults
 import bisect
@@ -191,10 +191,14 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
                 yaw=math.degrees(math.atan2(dy,dx))
                 pitch=-math.degrees(math.atan2(dz,math.hypot(dx,dy)))
             actors.append([*[round(x,2) for x in (*pos,pitch,yaw)],u[2]])
-            choices={"awp":"awp","deagle":"deagle","rifle":"ak47" if i<5 else "m4a1","smg":"mac10" if i<5 else "mp9",
-                     "pistol":"glock" if i<5 else ("usp_silencer" if "shot_offsets_ms" in frame else "hkp2000")}
+            variant=frame["gun_sides"][i] if "gun_sides" in frame else i//5
+            choices={"awp":"awp","deagle":"deagle","rifle":"ak47" if variant==0 else "m4a1","smg":"mac10" if variant==0 else "mp9",
+                     "pistol":"glock" if variant==0 else ("usp_silencer" if "shot_offsets_ms" in frame else "hkp2000")}
             guns.append("weapon_knife" if i in frame.get("knives", ()) else "weapon_"+choices[kit[1]])
         clip.append(dict(p=actors,guns=guns,shots=[[s[0],s[1],s[4]] for s in frame["shots"]]))
+        pickups = [e["seat"] for e in frame.get("weapon_events", ()) if e["kind"] == "pickup"]
+        if pickups:
+            clip[-1]["pickups"] = pickups
         for damage in frame.get("area_damage",()):
             seat=damage["seat"]
             sources=[e["owner"] for e in frame.get("area_events",()) if e.get("kind")=="he"
@@ -275,10 +279,19 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
                         if seat >= 5 and u[2] > 0 and u[3] == 1 and frames[i]["units"][seat][3] != 1)
     if taps:
         clip[0]["defuseTaps"] = taps
-    if frames[-1]["t"] == r["frames"][-1]["t"] and (ending := round_ending(r)):
+    # New archives play out the round-ending interval. Old archives stop
+    # exactly on the winning frame and need the entire native outro.
+    full_end = frames[-1]["t"] == r["frames"][-1]["t"]
+    post = frames[-1].get("post_round")
+    won_at = post["won_at"] if post else r["frames"][-1]["t"]
+    if frames[0]["t"] <= won_at <= frames[-1]["t"] and (ending := round_ending(r)):
         clip[-1]["roundEnd"] = ending
-        clip[-1]["outroTicks"] = round((ROUND_OUTRO_SECONDS + .5)*64)
-    planted = next((f for f in frames if f.get("site") and f.get("fuse") is not None), None)
+        played = (frames[-1]["t"] - won_at)/5
+        tail = max(0, ROUND_OUTRO_SECONDS-played) if full_end else 0
+        clip[-1]["outroTicks"] = round((tail + .5)*64)
+        if post:
+            clip[-1]["decisionTick"] = ((won_at-frames[0]["t"])*64+4)//5
+    planted = next((f for f in frames if f["t"]<=won_at and f.get("site") and f.get("fuse") is not None), None)
     if planted is not None:
         c4 = planted.get("c4") or {}
         node = c4.get("node", r["header"].get("site_nodes", {}).get(planted["site"]))
@@ -293,8 +306,8 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
             planter=planter, announce=previous is not None and previous["t"]==planted["t"]-1)
         if "fuse_ticks" in r["header"].get("timing",{}):
             cue["duration"] = r["header"]["timing"]["fuse_ticks"]*.2
-        if clip[-1].get("roundEnd") == "BombDefused" and len(r["frames"]) > 1:
-            before = r["frames"][-2]
+        before = next((f for f in reversed(r["frames"]) if f["t"]==won_at-1), None)
+        if clip[-1].get("roundEnd") == "BombDefused" and before:
             candidates = [i for i in range(5,10) if before["units"][i][3]>0]
             if len(candidates)==1:
                 cue["defuser"] = candidates[0]
@@ -466,6 +479,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
             clip[index]["health"] = [[native_tick(offset),victim,shooter,hp]
                                      for offset,victim,shooter,hp in frame["shot_health"]]
     scope_track(frames,clip,r["header"])
+    stage_lateral_misses(clip)
     stage_turns(clip)
     return clip,cast,names
 
@@ -491,7 +505,7 @@ def verify_round_events(clip, native_log):
                     or abs(int(rows[0][1])-expected)>tolerance):
                 raise RuntimeError(f"SourceTV {name} disagrees with the referee: expected tick {expected}, got {rows}")
             return int(rows[0][1])
-        end_tick = round((len(clip)-1)*64/5)
+        end_tick = clip[-1].get("decisionTick", ((len(clip)-1)*64+4)//5)
         bomb_report = dict(site=("A","B")[bomb["site"]], position=bomb["position"],
                            entity_tick=int(entities[0][1]), site_entity=trigger,
                            planted_tick=event_tick("bomb_planted",bomb["tick"] if bomb["announce"] else None),
@@ -504,7 +518,7 @@ def verify_round_events(clip, native_log):
             raise RuntimeError(f"Unexpected round end in a partial replay: {results}")
         return bomb_report
     side = 2 if ending in ("TargetBombed","TerroristsWin") else 3
-    last_tick = ((len(clip)-1)*64+4)//5
+    last_tick = clip[-1].get("decisionTick", ((len(clip)-1)*64+4)//5)
     limit = 13 if ending=="TargetBombed" and clip[0].get("bomb") else 3
     if len(results)!=1 or results[0][2]!=f"winner={side}" or not last_tick<=int(results[0][1])<=last_tick+limit:
         raise RuntimeError(f"SourceTV did not confirm the recorded {ending} result: {results}")
@@ -852,7 +866,7 @@ def record(args):
                                    requested_start=args.start, smoke_windows=smoke_windows, smoke_timing=smoke_timing,
                                    preview=preview, hitgroups=hitgroup_report,
                                    timed_shots=timed_shots, rules_version=data["rounds"][args.round-1]["header"].get("rules_version"),
-                                   camera_turns=turn_report(clip),
+                                   camera_turns=turn_report(clip), lateral_awp=clip[0].get("lateralAwp", []),
                                    jump_audit=jump_report, path_gaps=path_gaps, unsafe_corrections=unsafe_corrections(text),
                                    stance_audit=stance_audit, spawn_exits=clip[0]["spawnExits"], b_stack=clip[0]["bStack"],
                                    defuse_taps=len(clip[0].get("defuseTaps",())),

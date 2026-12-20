@@ -77,10 +77,71 @@ const lastShotPoint = Array(10).fill(null);
 let sightTick = 0;
 let resumeAir = true;
 const settle = 5;
+// Pooled median lateral errors (HU) from 14 same-side misses, t-16 through t-1.
+// Use only the closing phase. Dips followed by a wider miss in the pooled
+// samples must not make a single player drag the reticle off the target.
+const awpProfile=[27.9,28.1,24.8,21.5,19.1,16.8,16.9,15.7,15.6,17.3,17.0,16.4,16.2,17.4,18.2,18.5];
+const awpClose=awpProfile.map((_,i)=>Math.min(...awpProfile.slice(0,i+1)));
+const lateralAwp=Array.from({length:10},()=>new Map());
+for (const [tick,id,offset,kind,quick] of frames[0]?.lateralAwp || [])
+    lateralAwp[id].set(tick,{offset,kind,quick});
+const unscopedAwp=Array.from({length:10},()=>new Set());
+for (const [tick,id,on] of frames[0]?.scopeShots || []) if (!on) unscopedAwp[id].add(tick);
 const bodySamples=[[0,-12],[0,-25],[0,-7],[0,-3],[0,0],[-6,-9],[6,-9],[0,-38],
                    [-8,-20],[8,-20],[0,4],[-5,1],[5,1],[-7,-44],[7,-44],[0,-54]];
 const neutralHand=[0,0];
 const smooth=u=>u*u*(3-2*u);
+
+// Last moving part of a same-side pro miss (HU, t-9 to fire). The trigger
+// cuts the pull short; avoid the hold at the end of the pooled profile.
+const awpRush=[20.7,20.4,19.9,18.9,17.5,16.1,14.9,13.5,11.5,10.2];
+function awpRemaining(lead,quick) {
+    if (quick) {
+        if (lead>=quick) return 1;
+        if (lead<=0) return 0;
+        const last=awpRush.length-1, t=last*(1-lead/quick), i=Math.floor(t);
+        const gap=mix(awpRush[i],awpRush[i+1],t-i);
+        return (gap-awpRush[last])/(awpRush[0]-awpRush[last]);
+    }
+    // Spread the sampled pull over the whole zoom, leaving the final
+    // few ticks to the native bullet check. Zero is the shot, not centre.
+    const t=Math.max(0,Math.min(8,(24-lead)*8/20));
+    const i=Math.floor(t);
+    const gap=mix(awpClose[i],awpClose[i+1],t-i);
+    return (gap-awpClose[8])/(awpClose[0]-awpClose[8]);
+}
+
+function awpApproach(base,eye,shot,miss,carry,lead,age) {
+    const [x,y]=shot[6], dx=x-eye.x, dy=y-eye.y;
+    const d=Math.max(1,Math.hypot(dx,dy)), centre=Math.atan2(dy,dx)*180/Math.PI;
+    const offset=miss?.offset || 0;
+    const remaining=awpRemaining(lead,miss?.quick);
+    if (carry) {
+        // Preserve the actual previous ray throughout the bolt animation.
+        // Recover once, toward the next shot, even when that shot will hit.
+        const from=Math.atan2(carry.y-eye.y,carry.x-eye.x)*180/Math.PI;
+        const to=centre+Math.atan2(offset,d)*180/Math.PI;
+        // After several misses the planned bearings can converge. Leave
+        // room for another pull during the bolt cycle, before the next zoom.
+        const separation=Math.abs((from-to+540)%360-180);
+        const extra=miss?.quick ? Math.max(0,Math.atan2(9,d)*180/Math.PI-separation) : 0;
+        const start=from+Math.sign(offset)*extra*smooth(Math.min(1,age/32));
+        return angle(start,to,1-remaining);
+    }
+    const profile=miss.quick ? awpRush : awpProfile;
+    // At short range keep the opening sweep within about five degrees.
+    const travel=Math.min(.09*d,Math.abs(offset)*(profile[0]/profile[profile.length-1]-1));
+    const width=offset+Math.sign(offset)*remaining*travel;
+    const error=Math.atan2(width,d)*180/Math.PI;
+    // The 5 Hz gaze can re-centre exactly on a target midway through zoom.
+    // For a held target use the shot plane instead of adding to that snap.
+    // Keep the judge's live tracking for moving or still-unacquired targets.
+    const gap=Math.abs((centre-base.yaw+540)%360-180);
+    const lock=miss.kind==='side' ? smooth(Math.max(0,Math.min(1,(5-gap)/2))) : 0;
+    const yaw=angle(base.yaw,centre,lock)+error;
+    const ready=smooth(Math.min(1,(60-lead)/24,(age-settle)/16));
+    return angle(base.yaw,yaw,ready);
+}
 
 // Mouse input trails the native impulse, meets the next shot, then releases.
 // Both components are measured in the rehearsal of this exact weapon sequence.
@@ -181,6 +242,16 @@ function shotPoint(shot, pawn, eye) {
         }
         return !traceShot(pawn,eye,end).some(r=>players.includes(r.hitEntity));
     });
+    const offset=lateralAwp[seat].get(shot[0])?.offset;
+    if (offset && !teammate) {
+        for (const sign of [Math.sign(offset),-Math.sign(offset)]) {
+            for (const width of [Math.abs(offset),28,34,42,54,70]) {
+                if (clear(sign*width,0)) return point(sign*width,0);
+            }
+        }
+        // In a crowd both sides may be obstructed. Keep searching with
+        // the standard clearance checks rather than abort the entire DEM.
+    }
     for (const z of [0,4,8,12,16,20,24]) {
         if (clear(0,z)) return point(0,z);
     }
@@ -206,8 +277,17 @@ Instance.OnScriptInput("sightline",()=>{
         const prev=track[cursors[i]-1], next=track[cursors[i]];
         const age=prev ? tick-prev[0] : Infinity, lead=next ? next[0]-tick : Infinity;
         const hand=recoilHand(prev,next,age,lead);
+        const gun=frames[index]?.guns?.[i];
+        const holdingAwp=!gun || gun==="weapon_awp";
+        const plan=holdingAwp && next && lateralAwp[i].get(next[0]);
+        const miss=lead<=60 && age>settle && plan;
+        const carry=age+lead<=100 && holdingAwp && lateralAwp[i].get(prev[0])?.kind==="side"
+            && !unscopedAwp[i].has(next[0])
+            && next[3]==="weapon_awp" && (next[5] || lateralAwp[i].get(next[0])?.kind==="side")
+            && prev[4]===next[4] && Math.hypot(prev[6][0]-next[6][0],prev[6][1]-next[6][1])<8
+            && lastShotPoint[i];
         const aiming=Math.min(age,lead)<settle || age+lead<=2*settle;
-        if (!aiming && !hand[0] && !hand[1]) continue;
+        if (!miss && !carry && !aiming && !hand[0] && !hand[1]) continue;
         const eye=pawn.GetEyePosition(), base=pawn.GetEyeAngles();
         const direction=shot=>{
             const p=shot===prev && lastShotPoint[i] ? lastShotPoint[i] : shotPoint(shot,pawn,eye);
@@ -217,7 +297,20 @@ Instance.OnScriptInput("sightline",()=>{
         };
         const blend=(a,b,u)=>({pitch:mix(a.pitch,b.pitch,u),yaw:angle(a.yaw,b.yaw,u),roll:0});
         let look;
-        if (!aiming) {
+        if ((miss || carry) && lead>0) {
+            const aimed={pitch:base.pitch,yaw:awpApproach(base,eye,next,plan,carry,lead,age),roll:0};
+            look=aimed;
+            if (lead<settle) {
+                const actual=direction(next), u=smooth(1-lead/settle);
+                look=blend(aimed,actual,u);
+                if (miss?.quick) {
+                    // Only blend in the trace's correction to the planned
+                    // endpoint. Blending the entire view brakes before fire.
+                    const end=awpApproach(base,eye,next,miss,carry,0,age);
+                    look.yaw=aimed.yaw+(angle(end,actual.yaw,u)-end);
+                }
+            }
+        } else if (!aiming) {
             look={pitch:base.pitch,yaw:base.yaw,roll:0};
         } else if (lead===0) {
             look={...direction(next),roll:0};
@@ -237,6 +330,14 @@ function matchesGun(gun, name) {
     const id = gun?.GetClassName();
     return id === name || (name === "weapon_usp_silencer" && id === "weapon_hkp2000"
         && gun.GetModelName().includes("usp"));
+}
+
+function recordedLoadout(tape, index, seat) {
+    // Switch commands start at the previous decision. Pickups only happen
+    // on arrival at the weapon, one movement interval later.
+    const current = tape[index], next = tape[index+1];
+    if (!current.fire || !next || next.pickups?.includes(seat)) return current;
+    return next;
 }
 
 function equipRecordedGun(pawn, name) {
@@ -487,9 +588,7 @@ Instance.OnScriptInput("step",()=>{
                 const p=players[i], f=frames[index], hp=f.p[i][5];
                 if(!p.IsValid() || p.GetHealth()<=0)continue;
                 if(hp>0 && !utilityHands.has(i)){
-                    // A v10 snapshot ends its action. Begin a recorded switch
-                    // on the interval leading to the next weapon snapshot.
-                    const loadout=f.fire ? frames[Math.min(index+1,frames.length-1)] : f;
+                    const loadout=recordedLoadout(frames,index,i);
                     equipRecordedGun(p,loadout.guns[i]);
                     applyFinish(p,i,loadout.guns[i]);
                 }

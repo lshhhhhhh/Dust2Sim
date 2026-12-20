@@ -100,12 +100,22 @@ def new_half(cash=800):
          "helmet": False, "flash": 0, "smoke": False, "he": False, "fire": False, "defuse_kit": False} for _ in range(5)]}
 
 
+def weapon_side(unit, gun=None):
+    """The variant belongs to the weapon. The owner's team never changes."""
+    gun = gun or unit["gun"]
+    return unit.get(WEAPONS[gun].slot+"_side", unit["side"])
+
+
 def wallet(unit):
     keys = ("cash", "primary", "secondary", "armor", "helmet", "flash", "smoke", "he", "fire", "defuse_kit")
     result = {key: unit.get(key, False) for key in keys}
     if not unit["hp"]:
         result.update(primary=None, secondary="pistol", armor=0, helmet=False, flash=0, smoke=False, he=False, fire=False,
                       defuse_kit=False)
+    else:
+        for slot in ("primary", "secondary"):
+            if result[slot] and slot+"_side" in unit:
+                result[slot+"_side"] = unit[slot+"_side"]
     return result
 
 
@@ -115,6 +125,7 @@ def equip_sidearm(unit, item, rounds=None, reserve=None):
     if unit["gun"] == old:
         unit["gun"] = item
     unit["secondary"] = item
+    unit.pop("secondary_side", None)
     unit["ammo"].pop(old, None)
     unit["reserve"].pop(old, None)
     side = unit["side"]
@@ -129,8 +140,8 @@ def issue_ammo(unit):
         unit["secondary"] = "pistol"
     guns = [key for key in (unit["primary"], unit["secondary"]) if key]
     unit["gun"] = guns[0]
-    unit["ammo"] = {key: magazine(key, unit["side"]) for key in guns}
-    unit["reserve"] = {key: WEAPONS[key].reserve_clips[unit["side"]]*magazine(key, unit["side"]) for key in guns}
+    unit["ammo"] = {key: magazine(key, weapon_side(unit,key)) for key in guns}
+    unit["reserve"] = {key: WEAPONS[key].reserve_clips[weapon_side(unit,key)]*unit["ammo"][key] for key in guns}
 
 
 def item_price(unit, item):
@@ -172,6 +183,7 @@ def purchase(unit, items, receipt=None, *, primary_locked=False):
                 issue_ammo(unit)
             if slot == "primary":
                 unit[slot] = item
+                unit.pop("primary_side", None)
                 primary_bought = True
             elif slot == "secondary":
                 equip_sidearm(unit, item)

@@ -2,6 +2,7 @@
 import json
 
 import lateral
+import weapon_loot
 from team_buy import BUY_TICKS, teammate_stock
 from league import LeagueGame, throw_status
 from loadout import WEAPONS
@@ -37,7 +38,8 @@ class SeatGame(LeagueGame):
 
     def header(self):
         board = dict(super().header(), interface="seat-v1", radio_ticks=RADIO_COOLDOWN_TICKS,
-                     radio_penalty_ticks=RADIO_PENALTY_TICKS, radio_calls=RADIO_CALLS.copy())
+                     radio_penalty_ticks=RADIO_PENALTY_TICKS, radio_calls=RADIO_CALLS.copy(),
+                     radio_after_death=True)
         if self.match_info is not None:
             board["match"] = dict(self.match_info,score=list(self.match_info["score"]))
         return board
@@ -46,13 +48,13 @@ class SeatGame(LeagueGame):
         me = self.units[seat]
         captain = self.captains[me["side"]]
         own = dict(me, node=me["pos"], pos=list(self.coordinate(me)[:2]), cues=[], smoke_cues=self.smoke_cues(me),
-                   has_c4=seat==self.c4_carrier,zones=self.visible_zones(me),
+                   has_c4=self.winner is None and seat==self.c4_carrier,zones=self.visible_zones(me),
                    role="captain" if seat == captain else "member")
         own.update(move_blocked=seat in self.blocked,use_site=self.site_for_unit(me),lateral=lateral.status(self.rails[seat],self.relative_moves.get(seat)))
         own.update(throw_status(me), lineups=list(lineups_from(me["pos"])))
         teammates = [dict(id=ally["id"], node=ally["pos"], pos=list(self.coordinate(ally)[:2]))
                      for ally in self.units
-                     if me["hp"] and ally is not me and ally["side"] == me["side"] and ally["hp"]]
+                     if ally is not me and ally["side"] == me["side"] and ally["hp"]]
         if self.turn < BUY_TICKS:
             for ally in teammates:
                 ally.update(teammate_stock(self.units[ally["id"]]))
@@ -62,7 +64,7 @@ class SeatGame(LeagueGame):
                 node = other["pos"]
                 if other is not me and other["hp"] and self.sees_player(me,other):
                     contact = dict(id=other["id"],side=other["side"],node=node,pos=list(self.coordinate(other)[:2]),
-                                   has_c4=other["id"]==self.c4_carrier)
+                                   has_c4=self.winner is None and other["id"]==self.c4_carrier)
                     if other["side"] != me["side"]:
                         line = self.shot_line(me,other)
                         depth = next((i for i,body in enumerate(line) if body is other),None)
@@ -86,7 +88,9 @@ class SeatGame(LeagueGame):
         obs = dict(turn=self.turn, phase="buy" if self.turn < BUY_TICKS else "live", footsteps=footsteps,
                     me=own, captain_id=captain, teammates=teammates, contacts=contacts, radio=self.inboxes[seat],
                     dropped_c4=self.dropped_c4 if self.knows_dropped_c4(me) else None,
-                    site=self.site, fuse=self.fuse, defuse_sounds=defuse_sounds, loss_streak=self.losses[me["side"]])
+                    site=self.site if self.winner is None else None, fuse=self.fuse if self.winner is None else None,
+                    post_round=self.post_round(), ground_weapons=weapon_loot.seen(self,me),
+                    defuse_sounds=defuse_sounds, loss_streak=self.losses[me["side"]])
         obs["shop_trades"] = [e.copy() for e in self.shop_trades if e["sender"] == seat or
                               (e["target"] == seat and e["sender"] // 5 == seat // 5)]
         if self.match_info is not None:
@@ -121,21 +125,24 @@ class SeatGame(LeagueGame):
         self.transmissions = []
         for seat,u in enumerate(self.units):
             response = orders.get(seat,{})
-            if not u["hp"]:
-                continue
-            sides[u["side"]][seat] = response.get("action",["wait"])
+            # A player stays on team comms until round end. The avatar alone
+            # loses its actions. Dying does not reset an existing cooldown.
+            if u["hp"]:
+                sides[u["side"]][seat] = response.get("action",["wait"])
             say = response.get("say","")
             if say and u["radio_ready"] <= self.turn:
                 self.transmissions.append(dict(sender=seat,sent=self.turn,text=say))
                 u["radio_ready"] = self.turn + RADIO_COOLDOWN_TICKS
-                u["distracted_until"] = self.turn + RADIO_PENALTY_TICKS
+                if u["hp"]:
+                    u["distracted_until"] = self.turn + RADIO_PENALTY_TICKS
         super().step(sides)
         self.inboxes = [[] for _ in self.units]
         for msg in self.transmissions:
             for u in self.units:
-                if u["hp"] and u["side"] == msg["sender"]//5 and u["id"] != msg["sender"]:
+                if u["side"] == msg["sender"]//5 and u["id"] != msg["sender"]:
                     self.inboxes[u["id"]].append(msg)
-                    u["distracted_until"] = self.turn + RADIO_PENALTY_TICKS
+                    if u["hp"]:
+                        u["distracted_until"] = self.turn + RADIO_PENALTY_TICKS
         return self.frame()
 
     def frame(self):

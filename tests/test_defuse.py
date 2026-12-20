@@ -47,6 +47,13 @@ class DefuseTest(unittest.TestCase):
         for _ in range(DEFUSE_TICKS - 42):
             self.tick(5, 9)
         self.assertEqual(g.winner, 1)
+        self.assertFalse(g.done)
+        self.assertEqual([g.units[i]["cash"] for i in (5, 9)], before)
+        won_at = g.turn
+        for _ in range(25):
+            self.tick(5, 9)
+        self.assertTrue(g.done)
+        self.assertEqual(g.won_at, won_at)
         self.assertEqual([g.units[i]["cash"] - v for i,v in zip((5,9),before)], [3800,3500])
         starts = [s for f in self.frames for s in f["events"] if "开始拆包" in s]
         self.assertEqual(len(starts), 1)
@@ -55,6 +62,39 @@ class DefuseTest(unittest.TestCase):
         clip = stage_round(data, 1, 0, None, {})[0]
         self.assertEqual(clip[0]["defuseTaps"], [[0,5]])
         self.assertEqual(clip[0]["bomb"]["defuser"], 5)
+        self.assertEqual(clip[-1]["decisionTick"], (DEFUSE_TICKS*64+4)//5)
+        self.assertEqual(clip[-1]["outroTicks"], 32)
+
+    def test_replay_uses_real_gun_from_the_pickup_frame_onward(self):
+        g = self.g
+        victim = g.units[0]
+        victim.update(pos=SITES["A"], primary="rifle", gun="rifle")
+        victim["ammo"]["rifle"], victim["reserve"]["rifle"] = 9, 31
+        g.coordinate(victim)
+        g.take_damage(victim, 999)
+        self.frames.append(g.step({5:dict(action=["pickup",1])}))
+        self.frames.append(g.step({}))
+        row = dict(header=g.header(), frames=self.frames)
+        data = json.loads(json.dumps(dict(teams=["A","B"], rounds=[row])))
+        clip = stage_round(data, 1, 0, None, {})[0]
+        self.assertEqual(clip[0]["guns"][5], "weapon_usp_silencer")
+        self.assertEqual(clip[1]["pickups"], [5])
+        self.assertEqual(clip[1]["guns"][5], "weapon_ak47")
+        self.assertNotIn("roundEnd", clip[-1])
+
+    def test_defuser_dies_during_outro(self):
+        g = self.g
+        before = g.units[5]["cash"]
+        for _ in range(DEFUSE_TICKS):
+            self.tick(5)
+        g.take_damage(g.units[5], 999)
+        for _ in range(25):
+            self.tick(9)
+        self.assertTrue(g.done)
+        self.assertEqual(g.result()["score"], [0, 1])
+        self.assertEqual(g.units[5]["cash"]-before, 3800)
+        self.assertEqual(g.c4_frame()["state"], "defused")
+        self.assertEqual(g.units[9]["progress"], 0)
 
     def test_map2_r15_same_tick_takeover_after_elimination(self):
         for _ in range(3):

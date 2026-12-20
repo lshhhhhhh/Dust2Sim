@@ -4,6 +4,7 @@ import math
 import heapq
 import cover
 import c4_blast
+import weapon_loot
 from team_buy import BUY_TICKS, TRANSFERABLE, shop_tick
 import lateral
 from map_dust2 import EDGES, WALK_GOAL
@@ -16,12 +17,13 @@ from locomotion import GroundGame, RUN_SPEED, KNIFE_SPEED, STEP_MS, WALK_RATIO
 from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
                   KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
 from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRICES, WEAPONS, magazine, HIT_LOCATIONS, bullet_damage, issue_ammo,
-                     new_half, purchase, wallet)
+                     new_half, purchase, wallet, weapon_side)
 from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
                        exposure_percent, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
 from utility_lineups import LINEUPS, find_lineup, lineup_table
 
 
+POST_ROUND_TICKS = ticks(5)
 FLASH_TICKS = ticks(1.625)
 # Flashbang, measured on a CS2 2000952 server and client, 2026-12-11.
 # Effect length falls linearly with distance (CS2 units) and is scaled by the
@@ -270,6 +272,10 @@ class LeagueGame(GroundGame, Game):
         self.shot_hitgroups = []
         self.shot_health = []
         self.dropped_kits = Counter()
+        self.ground_weapons = {}
+        self.weapon_events = []
+        self.next_weapon_id = 1
+        self.won_at = None
         for u in self.units:
             u.update(he=False,fire=False,defuse_kit=False,throwing=None,hands_after_throw=0,gun_after_throw=0)
             u.update(accounts[u["side"]]["players"][u["id"]%5])
@@ -279,7 +285,8 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.3.0", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.5.0", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+                    pickup=dict(reach=STEP,auto_empty_primary=True,action="pickup",draw_ticks=weapon_loot.DRAW_TICKS),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
@@ -288,7 +295,7 @@ class LeagueGame(GroundGame, Game):
                               slots={k:w.slot for k,w in WEAPONS.items()}),
                     aim_turn_deg_per_tick=TURN_SPEED, horizontal_fov_deg=2*HALF_FOV,
                     fire_cycle_ms={k:w.cycle_ms for k,w in WEAPONS.items()},
-                    timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,
+                    timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, post_round_ticks=POST_ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,
                                 defuse_ticks=DEFUSE_TICKS, kit_defuse_ticks=KIT_DEFUSE_TICKS),
                     hearing=dict(defuse_radius=FOOTSTEP_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS,
                                  smoke_hit_cap_pct=100*SMOKE_SOUND_HIT_CAP),
@@ -316,6 +323,8 @@ class LeagueGame(GroundGame, Game):
                     weapons={k:w.names for k,w in WEAPONS.items()})
 
     def valid_action(self, op, args):
+        if op == "pickup":
+            return len(args)==1 and type(args[0]) is int and args[0]>0
         if op in ("move","walk") and args and isinstance(args[0],str):
             return lateral.valid(args)
         if op in ("give", "buy_for"):
@@ -388,21 +397,25 @@ class LeagueGame(GroundGame, Game):
     def state(self, side):
         state = super().state(side)
         state.update(phase="buy" if self.turn < BUY_TICKS else "live", loss_streak=self.losses[side])
+        state["post_round"] = self.post_round()
+        if self.winner is not None:
+            state.update(site=None, fuse=None)
         for contact in state["allies"] + state["enemies"]:
             contact["pos"] = list(self.coordinate(self.units[contact["id"]])[:2])
         for enemy in state["enemies"]:
             enemy["node"] = self.units[enemy["id"]]["pos"]
-            enemy["has_c4"] = enemy["id"] == self.c4_carrier
+            enemy["has_c4"] = self.winner is None and enemy["id"] == self.c4_carrier
         state["dropped_c4"] = None
         for u in state["allies"]:
             actor = self.units[u["id"]]
+            u["ground_weapons"] = weapon_loot.seen(self,actor)
             u.update(throw_status(actor))
             u["use_site"] = self.site_for_unit(actor)
             u["smoke_cues"] = self.smoke_cues(self.units[u["id"]])
             u["zones"] = self.visible_zones(self.units[u["id"]])
             u["footsteps"] = self.heard_steps(self.units[u["id"]], state["seen"][u["id"]])
             u["defuse_sounds"] = self.heard_defuses(self.units[u["id"]])
-            u["has_c4"] = u["id"] == self.c4_carrier
+            u["has_c4"] = self.winner is None and u["id"] == self.c4_carrier
             if self.knows_dropped_c4(self.units[u["id"]]):
                 state["dropped_c4"] = self.dropped_c4
             u["cues"] = []
@@ -414,7 +427,7 @@ class LeagueGame(GroundGame, Game):
         return state
 
     def knows_dropped_c4(self, unit):
-        return self.dropped_c4 is not None and (
+        return self.winner is None and self.dropped_c4 is not None and (
             unit["side"] == 0 or (unit["hp"] > 0 and self.perceives(unit,self.dropped_c4)))
 
     def resolve_area_items(self):
@@ -549,7 +562,8 @@ class LeagueGame(GroundGame, Game):
                         self.dropped_kits[node] -= 1
                         ct["defuse_kit"] = True
                         break
-        if self.site is not None:
+        weapon_loot.collect(self, orders)
+        if self.site is not None or self.winner is not None:
             return
         if self.c4_carrier is not None:
             carrier = self.units[self.c4_carrier]
@@ -607,6 +621,8 @@ class LeagueGame(GroundGame, Game):
             damage = c4_blast.health_loss(self.site, self.coordinate(unit), unit["pos"])
             if damage:
                 Game.take_damage(self, unit, damage)  # Objective damage has no shooter.
+                if not unit["hp"]:
+                    weapon_loot.on_death(self,unit)
                 after = unit["hp"]
                 self.c4_damage.append(dict(seat=unit["id"], hp_before=before, hp_after=after,
                                            damage=before-after))
@@ -617,7 +633,9 @@ class LeagueGame(GroundGame, Game):
     def c4_frame(self):
         if self.site is not None:
             node = SITES[self.site]
-            state = "defused" if self.done and self.winner == 1 else "planted"
+            state = "planted" if self.winner is None else "inactive"
+            if self.reason == DEFUSED:
+                state = "defused"
             if self.reason == C4_DETONATED:
                 state = "detonated"
         elif self.c4_carrier is not None:
@@ -625,7 +643,9 @@ class LeagueGame(GroundGame, Game):
         else:
             state, node = "dropped", self.dropped_c4
         frame = dict(state=state, carrier=self.c4_carrier, node=node, pos=XY[node])
-        if state == "detonated":
+        if self.winner is not None and self.site is None:
+            frame.update(state="inactive", carrier=None)
+        if state == "detonated" and self.turn == self.won_at:
             frame["damage"] = list(self.c4_damage)
         return frame
 
@@ -637,6 +657,9 @@ class LeagueGame(GroundGame, Game):
             raise ValueError("Round already settled")
         if self.turn >= BUY_TICKS:
             self.shop_trades = []
+            self.weapon_events = []
+            self.first_new_weapon = self.next_weapon_id
+            self.step_end = self.turn+1
             normalized = {s:{uid:(["smoke",self.units[uid]["pos"],"feet"] if a==["smoke"] else a)
                              for uid,a in squad.items()} for s,squad in orders.items()}
             return super().step(normalized)
@@ -736,7 +759,7 @@ class LeagueGame(GroundGame, Game):
                         u.pop("knife")
                     elif not u.get("knife"):
                         u["knife"] = True
-                    u["ready"] = self.turn + 1
+                    u["ready"] = self.turn + (weapon_loot.switch_delay(u) if op == "switch" else 1)
                 orders[uid] = ["wait"]
                 op, args = "wait", []
             if u.get("knife") and op in ("shoot", "reload"):
@@ -810,11 +833,11 @@ class LeagueGame(GroundGame, Game):
                 self.start_throw(u,op,args)
             elif op == "reload" and not u["reload_at"] and gun_ready_at(u) <= self.turn:
                 gun = u["gun"]
-                if u["ammo"][gun] < magazine(gun,u["side"]) and u["reserve"][gun]:
+                if u["ammo"][gun] < magazine(gun,weapon_side(u)) and u["reserve"][gun]:
                     u["reload_at"] = u["ready"] = self.turn+6
             elif op == "switch" and u["primary"] and not u["reload_at"] and gun_ready_at(u) <= self.turn:
                 u["gun"] = u["secondary"] if u["gun"] == u["primary"] else u["primary"]
-                u["ready"] = self.turn+1
+                u["ready"] = self.turn + weapon_loot.switch_delay(u)
             if self.aim_nodes[uid] is not None or op in ("look","move","walk","strafe","shoot"):
                 self.gaze_nodes[uid] = self.aim_nodes[uid]
             change = delta_angle(heading,u["yaw"])
@@ -999,7 +1022,7 @@ class LeagueGame(GroundGame, Game):
                 self.resolve_damage(damage)
                 self.shot_health.extend([offset, victim, uid, self.units[victim]["hp"]]
                                         for victim in damage)
-                following = offset + WEAPONS[actor["gun"]].cycle_ms[actor["side"]]
+                following = offset + WEAPONS[actor["gun"]].cycle_ms[weapon_side(actor)]
                 self.next_shot_ms[uid] = base + following
                 # Public ready is the first decision window containing a legal shot.
                 actor["ready"] = self.next_shot_ms[uid] // TICK_MS
@@ -1047,7 +1070,7 @@ class LeagueGame(GroundGame, Game):
         for depth,body in enumerate(line):
             victim=body["id"]
             distance=math.dist(self.coords[uid],self.coords[victim])*4.4
-            health,armor_loss=bullet_damage(gun,u["side"],group,distance,body["armor"],body.get("helmet",False))
+            health,armor_loss=bullet_damage(gun,weapon_side(u),group,distance,body["armor"],body.get("helmet",False))
             scale=weapon.retained_damage**depth
             if uid != victim and self.units[victim]["side"] == u["side"]:
                 scale*=FRIENDLY_BULLET_SCALE
@@ -1102,7 +1125,10 @@ class LeagueGame(GroundGame, Game):
         # Bullets: a quarter on armor. HE: HE_ARMOR_SHARE of its part, as measured in CS2.
         absorbed = min(unit["armor"], (amount-he-bullet)//4 + round(he*HE_ARMOR_SHARE))
         unit["armor"] -= absorbed
+        alive = unit["hp"] > 0
         super().take_damage(unit,amount-absorbed)
+        if alive and not unit["hp"]:
+            weapon_loot.on_death(self, unit)
 
     def take_damage(self, unit, amount):
         sources = self.hits.pop(unit["id"],None)
@@ -1173,7 +1199,7 @@ class LeagueGame(GroundGame, Game):
         for u in self.units:
             if u["hp"] and u["reload_at"] == self.turn:
                 gun = u["gun"]
-                count = min(u["reserve"][gun], magazine(gun,u["side"])-u["ammo"][gun])
+                count = min(u["reserve"][gun], magazine(gun,weapon_side(u))-u["ammo"][gun])
                 u["ammo"][gun] += count
                 u["reserve"][gun] -= count
                 u["reload_at"] = 0
@@ -1218,22 +1244,45 @@ class LeagueGame(GroundGame, Game):
                 if u["hp"] and self.cue_visible(u,node):
                     f["first_seen"].setdefault(u["id"],self.turn)
 
+        if self.won_at is not None and self.turn >= self.won_at + POST_ROUND_TICKS:
+            self.settle_round()
+
+    def post_round(self):
+        if self.won_at is None:
+            return None
+        return dict(winner=self.winner, reason=self.reason, won_at=self.won_at,
+                    ticks_left=max(0, self.won_at+POST_ROUND_TICKS-self.turn))
+
     def finish(self, side, reason):
+        if self.winner is not None:
+            return
         # The defuser is the CT whose use bar just completed (Game.step resets it after finish).
-        defuser = next((u for u in self.units if side == 1 and u["side"] == 1 and u["hp"]
+        self.defuser = next((u for u in self.units if reason == DEFUSED and u["side"] == 1 and u["hp"]
                         and u["progress"] and u["progress"] == u.get("use_ticks")), None)
-        super().finish(side, reason)
+        # Defuses happen before the tick increment. Other wins happen after it.
+        self.won_at = max(self.turn, getattr(self,"step_end",self.turn))
+        self.winner, self.reason = side, reason
+        self.events.append(reason)
+        for sounds in self.defuse_sounds:
+            sounds.clear()
+        self.timed_out = {u["id"] for u in self.units[:5] if reason==ROUND_TIME_EXPIRED and u["hp"]}
+
+    def settle_round(self):
+        if self.done:
+            return
+        self.done = True
+        side, reason = self.winner, self.reason
         # CS2: a win removes two from the loss count (after capping it at five); a loss adds one.
         # Checked against CS2 pro demos: three losses, three wins, then a loss pays 1,400.
         self.losses[side] = max(0, min(self.losses[side], 5)-2)
         self.losses[1-side] += 1
         objective = reason == C4_DETONATED or reason == DEFUSED
         for u in self.units:
-            if reason == ROUND_TIME_EXPIRED and u["side"] == 0 and u["hp"] > 0:
+            if u["id"] in self.timed_out:
                 continue
             u["cash"] = mech.settle(u["cash"], MAX_CASH, u["side"] == side, self.losses[1-side],
                                     objective, bool(self.site and side == 1 and u["side"] == 0),
-                                    u is defuser)
+                                    u is self.defuser)
 
     def result(self):
         return dict(super().result(), accounts=[
@@ -1245,6 +1294,8 @@ class LeagueGame(GroundGame, Game):
         radii = {n: round(c.eye_radius(XYZ[n][2]), 4) for n,c in self.cloud_field()}
         knives = [u["id"] for u in self.units if u.get("knife") and u["hp"]]
         return dict(super().frame(), units=[[*self.coords[u["id"]][:2], u["hp"],u["progress"],u["pos"]] for u in self.units],
+                    post_round=self.post_round(), ground_weapons=list(self.ground_weapons.values()),
+                    weapon_events=self.weapon_events, gun_sides=[weapon_side(u) for u in self.units],
                     **({"knives":knives} if knives else {}),
                     smoke_eye_radii=[radii.get(n, 0.) for n in self.smoke],
                     ground_z=[p[2] for p in self.coords], lateral_moves=[lateral.status(p,self.relative_moves.get(i)) for i,p in enumerate(self.rails)],ground_mid=self.midpoint, ground_steps=self.ground_samples,

@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import NamedTuple
 
 from bodies import HEIGHT, WIDTH, SCALE, paths_clash
-from loadout import WEAPONS
+from loadout import WEAPONS, weapon_side
 from map_dust2 import AIR_NEXT, EDGES, JUMP_STEPS, JUMP_TAKEOFF, XYZ, routing
 
 
@@ -359,7 +359,7 @@ class GroundGame:
                 self.coords[i]=tuple(XYZ[u["pos"]])
                 self.slide_velocity.pop(i,None)
                 self.contact_chords.pop(i,None)
-            maximum[i]=KNIFE_SPEED if u.get("knife") else RUN_SPEED[u["gun"]][u["side"]]
+            maximum[i]=KNIFE_SPEED if u.get("knife") else RUN_SPEED[u["gun"]][weapon_side(u)]
         last_blocked=self.blocked
         self.blocked=set()
         for i in tuple(self.ground_detours):

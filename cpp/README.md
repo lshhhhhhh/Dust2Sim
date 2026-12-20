@@ -8,7 +8,7 @@
 
 - [physics.cpp](physics.cpp) 实现反向 Dijkstra、连续碰撞与坐标插值。相同代价下保留节点排序和字典插入顺序。
 - [mechanics.hpp](mechanics.hpp) 实现移动、绕行队列、落地采样、视野、烟雾、爆闪、定位、伤害、拆包与经济结算所用的计算。[mechanics.pxd](mechanics.pxd) 声明 Cython 调用的 C++ 接口。
-- [rules](rules) 下的 20 个模块由 Cython 生成 C++ 并编译为同名 CPython 扩展。规则沿用 Python 对象、随机数和回调顺序。构建时关闭浮点乘加融合，以减少跨平台的舍入差异。
+- [rules](rules) 下的 21 个模块由 Cython 生成 C++ 并编译为同名 CPython 扩展。规则沿用 Python 对象、随机数和回调顺序。构建时关闭浮点乘加融合，以减少跨平台的舍入差异。
 
 ## 从源码安装
 

@@ -214,7 +214,7 @@ class Game:
         # Award the single interaction after movement, casualties and interruptions.
         # Holding use has priority. Resolve equal-tick starts by seat, never by kit.
         owner = None
-        if previous_site is not None and not self.done:
+        if previous_site is not None and self.winner is None:
             eligible = (u for u in units if u["side"] == 1 and u["hp"]
                         and orders.get(u["id"], ["wait"])[0] == "use"
                         and self.site_for_unit(u) == previous_site)
@@ -227,7 +227,7 @@ class Game:
             site = self.site_for_unit(u)
             can_use = site and ((u["side"] == 0 and self.site is None and self.can_plant(u))
                                 or u is owner)
-            if u["hp"] and can_use and op == "use" and not self.done:
+            if u["hp"] and can_use and op == "use" and self.winner is None:
                 if u["progress"] == 0:
                     u["use_ticks"] = PLANT_TICKS if u["side"] == 0 else (
                         KIT_DEFUSE_TICKS if u.get("defuse_kit") else DEFUSE_TICKS)
@@ -244,7 +244,7 @@ class Game:
         self.smoke = {p: until for p, until in self.smoke.items() if until > self.turn}
         self.end_tick()
         alive = [any(u["hp"] for u in self.units if u["side"] == s) for s in (0, 1)]
-        if not self.done:
+        if self.winner is None:
             if self.site and self.turn >= self.fuse:
                 self.detonate()
             elif not self.site and (not alive[0] or self.turn >= self.round_ticks):

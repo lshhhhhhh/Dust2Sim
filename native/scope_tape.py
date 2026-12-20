@@ -131,6 +131,97 @@ def scope_track(frames, clip, header=None):
         previous = active
 
 
+def stage_lateral_misses(clip):
+    """Stage the V3 AWP view on the demo clock, never on the referee clock."""
+    first = clip[0]
+    if "lateralAwp" in first:
+        return first["lateralAwp"]
+    scoped = {(t, seat) for t, seat, on in first.get("scopeShots", ()) if on}
+    if not scoped:
+        return []
+    damage = {(t, seat) for f in clip for t, _, seat, *_ in f.get("health", ())}
+    plans = {}
+    last = {}
+    for j, frame in enumerate(clip):
+        for t, seat, _, weapon, target, hit, point, *_ in frame.get("fire", ()):
+            previous = last.pop(seat, None)
+            key = (t, seat)
+            if hit or weapon != "weapon_awp" or key not in scoped or key in damage:
+                continue
+            if target is None or not 0 <= target < len(frame["p"]) or seat // 5 == target // 5:
+                continue
+            shooter, victim = frame["p"][seat], frame["p"][target]
+            dx, dy = victim[0]-shooter[0], victim[1]-shooter[1]
+            distance = math.hypot(dx, dy)
+            # Preserve suppression toward a distant sound and avoid a zero
+            # length aim vector. Close duels still get the short zoom.
+            if not victim[5] or distance < 1 or math.dist(victim[:2], point[:2]) > 48:
+                continue
+            before = clip[max(0, j-1)]["p"][target]
+            lateral = (dx*(victim[1]-before[1])-dy*(victim[0]-before[0]))/distance
+            repeat = False
+            if abs(lateral) > 3:
+                sign = -1 if lateral > 0 else 1
+                kind, width = "trailing", 22 + t % 3
+            else:
+                drift = (shooter[4]-math.degrees(math.atan2(dy, dx))+180) % 360-180
+                repeat = (previous and previous[0] == target and t-previous[1] <= 100
+                          and math.dist(previous[2][:2], point[:2]) < 8)
+                sign = previous[3] if repeat else (1 if drift > 0 else -1)
+                kind, width = "side", max(19, previous[4]-6) if repeat else 25 + t % 3
+            last[seat] = (target, t, point, sign, width)
+            # Limit the angle in close duels, but leave room to clear the hull.
+            reach = max(20, round(distance * .09))
+            planned = width + (4 if kind == "side" and not repeat and
+                               first.get("scopeSource") == "presentation" else 0)
+            plans[key] = [t, seat, sign*min(planned, reach), kind]
+
+    if first.get("scopeSource") == "presentation":
+        _cue_awp_pulls(clip, scoped, plans)
+    first["lateralAwp"] = list(plans.values())
+    return first["lateralAwp"]
+
+
+def _cue_awp_pulls(clip, scoped, plans):
+    """Delay an inferred zoom entry or cancel a pending native auto-resume."""
+    commands = clip[0]["scopeCommands"]
+    previous = {}
+    for tick, seat in sorted(scoped):
+        last = previous.get(seat)
+        previous[seat] = tick
+        plan = plans.get((tick, seat))
+        gap = tick-last if last is not None else None
+        # 1450 ms rounds to either 92 or 93 ticks. For a normal hit at
+        # this cadence CS2 would re-scope just one tick before firing.
+        if not plan and gap not in (92, 93):
+            continue
+        active = max((c for c in commands if c[1] == seat and c[0] <= tick),
+                     key=lambda c: c[0], default=None)
+        if active is None or not active[2]:
+            continue
+        follow = last is not None and active[0] <= last
+        repeat = follow and gap <= 100 and (last, seat) in plans
+        lead = (9 if repeat else 11) if plan else 26
+        start = tick-lead
+        if follow:
+            # Do not cancel a real weapon change or the interval around utility.
+            if start-3 <= last or any(f["guns"][seat] != "weapon_awp"
+                                      for f in clip[last*5//64:tick*5//64+1]):
+                continue
+            # Cancel before automatic recovery even for a delayed second shot.
+            cancel = min(last+93, tick)-lead-3
+            commands.extend([[cancel, seat, False], [start, seat, True]])
+        elif plan:
+            # First shot of a hold, including after equipment changes. Move the
+            # existing entry, never insert a visible off/on blink or open early.
+            if start > active[0] and start >= 0:
+                active[0] = start
+            lead = max(1, min(lead, tick-active[0]))
+        if plan:
+            plan.append(lead)
+    commands.sort()
+
+
 def audit_scopes(clip, log: Path):
     """Read the actual pawn state immediately before each native command."""
     first = clip[0]

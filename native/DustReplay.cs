@@ -43,6 +43,7 @@ public partial class DustReplay : BasePlugin
     private int bombTarget;
     private bool bombExploded, roundFinished;
     private int recordTail = 96;
+    private int? decisionTick;
     private ILookup<int, JsonElement> scopeCommands;
     private ILookup<int, int> resumeZoomBy;
     private readonly bool[] manageScope = new bool[10];
@@ -160,6 +161,8 @@ public partial class DustReplay : BasePlugin
         if (last.TryGetProperty("roundEnd",out var ending)) {
             roundEnd = Enum.Parse<RoundEndReason>(ending.GetString());
             recordTail = last.GetProperty("outroTicks").GetInt32();
+            if (last.TryGetProperty("decisionTick",out var tick))
+                decisionTick = FirstTick + tick.GetInt32();
         }
         if (clip[0].TryGetProperty("fire",out _))
         {
@@ -552,13 +555,14 @@ public partial class DustReplay : BasePlugin
             Server.ExecuteCommand("tv_record dust_native_b");
         }
         int finalTick = FirstTick + ((clip.GetArrayLength()-1)*64+4)/5;
+        int winTick = decisionTick ?? finalTick;
         if (bombCue is { } cue) {
             int spawnTick=cue.GetProperty("tick").GetInt32();
             if (spawnTick==0 && !cue.GetProperty("announce").GetBoolean() && roundEnd==RoundEndReason.TargetBombed)
                 spawnTick=Math.Min(0,cue.GetProperty("fuse").GetInt32()-80);
             if (ticks-FirstTick==spawnTick) PlantRecordedBomb(cue);
         }
-        if (planted?.IsValid == true && ticks==finalTick && roundEnd!=RoundEndReason.TargetBombed) {
+        if (planted?.IsValid == true && ticks==winTick && roundEnd!=RoundEndReason.TargetBombed) {
             planted.BombTicking=false;
             planted.BombDefused=roundEnd==RoundEndReason.BombDefused;
             Utilities.SetStateChanged(planted,"CPlantedC4","m_bBombTicking");
@@ -743,7 +747,7 @@ public partial class DustReplay : BasePlugin
                 }
         }
         bool waitForBlast = bombCue.HasValue && roundEnd==RoundEndReason.TargetBombed;
-        if (!roundFinished && roundEnd.HasValue && ticks >= finalTick+damageDelay+1 &&
+        if (!roundFinished && roundEnd.HasValue && ticks >= winTick+damageDelay+1 &&
                 (!waitForBlast || bombExploded)) {
             var rules = Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules").First().GameRules;
             roundFinished=true;

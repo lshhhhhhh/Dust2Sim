@@ -8,7 +8,8 @@ TRANSFERABLE = PRIMARY | SIDEARMS | GRENADE_LIMITS.keys()
 
 
 def teammate_stock(unit):
-    return {key: unit[key] for key in ("cash", "primary", "secondary", *GRENADE_LIMITS)}
+    return {key: unit[key] for key in ("cash", "primary", "secondary", "primary_side", "secondary_side", *GRENADE_LIMITS)
+            if key in unit}
 
 
 def transfer(donor, receiver, item, buy):
@@ -39,6 +40,7 @@ def transfer(donor, receiver, item, buy):
             equip_sidearm(receiver, item, donor["ammo"][item], donor["reserve"][item])
             equip_sidearm(donor, "pistol")
     elif slot == "primary":
+        receiver.pop("primary_side", None)
         if buy:
             rounds = magazine(item, receiver["side"])
             reserve = WEAPONS[item].reserve_clips[receiver["side"]] * rounds
@@ -46,6 +48,8 @@ def transfer(donor, receiver, item, buy):
             rounds = donor["ammo"].pop(item)
             reserve = donor["reserve"].pop(item)
             donor["primary"] = None
+            if "primary_side" in donor:
+                receiver["primary_side"] = donor.pop("primary_side")
             donor["gun"] = donor["secondary"]
         receiver.update(primary=item, gun=item)
         receiver["ammo"][item] = rounds

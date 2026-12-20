@@ -6,7 +6,86 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('./replay.js', import.meta.url),'utf8').replace(/^import [^\n]+\n/,'');
 // The production stager always supplies at least one frame, also in a stationary shot.
 const code = source.replace('/*__FRAMES__*/[]','/*__FRAMES__*/[{}]');
+test('Swap on arrival, without delaying a different seat switching in the same tick',()=>{
+    const script = source.slice(source.indexOf('function recordedLoadout('),source.indexOf('function equipRecordedGun('));
+    const load = vm.runInNewContext(script+'; recordedLoadout');
+    const tape = [{fire:[],guns:['m4a1','knife']},{fire:[],guns:['ak47','mp9'],pickups:[0]}];
+    assert.equal(load(tape,0,0).guns[0],'m4a1');
+    assert.equal(load(tape,0,1).guns[1],'mp9');
+    assert.equal(load(tape,1,0).guns[0],'ak47');
+});
 const weapon = {GetData:()=>({GetRange:()=>8192,GetRangeModifier:()=>1,GetDamage:()=>1,GetPenetration:()=>1})};
+
+for (const quick of [false,true]) test('AWP: two pulls continue from the last bearing, third reaches target (quick='+quick+')',()=>{
+    for (const sign of [-1,1]) {
+        const events={}, angles=[];
+        const eye={x:0,y:0,z:64};
+        const shooter={GetActiveWeapon:()=>weapon, GetHealth:()=>100, GetEyePosition:()=>eye,
+            GetEyeAngles:()=>({pitch:0,yaw:angles.length%13<8 ? 0.34 : 0}),
+            SetEyeAngles:v=>angles[angles.length-1]=v.yaw};
+        const victim={IsValid:()=>true,GetHealth:()=>100,GetEyePosition:()=>({x:1000,y:0,z:64})};
+        const Instance={OnScriptInput:(name,cb)=>events[name]=cb,TraceLine:()=>({hitEntity:victim}),
+            TraceBullet:({end})=>Math.abs(end.y*1000/end.x)<14 ? [{hitEntity:victim}] : []};
+        const first=quick ? 30 : 26;
+        const frames=[{fire:[100,193,286].map(t=>[t,0,4,"weapon_awp",7,t===286,[1000,0,52]]),
+            lateralAwp:[[100,0,sign*first,"side",quick ? 11 : null],[193,0,sign*20,"side",quick ? 9 : null]]}];
+        vm.runInNewContext(source.replace('/*__FRAMES__*/[]',JSON.stringify(frames))+
+            '\nplayers.push(shooter,...Array(6).fill(victim),victim); place=()=>{};', {Instance,shooter,victim});
+        for(let t=0;t<=286;t++){angles.push(0);events.sightline();}
+        const delta=angles.map(a=>sign*Math.tan(a*Math.PI/180)*1000);
+        assert.ok(delta[74]>35);
+        for(let t=75;t<=286;t++)assert.ok(delta[t]<=delta[t-1]+1e-6,'outward correction on tick '+t);
+        assert.ok(Math.abs(delta[100]-first)<1e-6);
+        assert.ok(Math.abs(delta[167]-first)<1e-6);
+        assert.ok(Math.abs(delta[193]-20)<1e-6);
+        assert.ok(Math.abs(delta[286])<1e-6);
+        if (quick) {
+            for (const [shot,lead] of [[100,11],[193,9]]) {
+                const start=shot-lead, pull=delta[start]-delta[shot];
+                assert.ok(pull>9);
+                assert.ok(Math.abs(delta[start]-delta[start-2])<1e-6);
+                for(let t=start+1;t<=shot;t++)
+                    assert.ok(delta[t-1]-delta[t]>0.01*pull,'held early on tick '+t);
+                assert.ok(delta[shot-1]-delta[shot]>0.08*pull,'slowed to a stop before firing');
+            }
+        }
+    }
+});
+
+test('close AWP: a rush starts within five degrees of the miss and moves through the last tick',()=>{
+    const yaw=vm.runInNewContext(code+'\nawpApproach;', {Instance:{OnScriptInput(){}}});
+    const eye={x:0,y:0,z:64}, shot=[100,0,5,'weapon_awp',7,false,[80,0,52]];
+    for (const sign of [-1,1]) {
+        const miss={offset:sign*20,kind:'side',quick:10};
+        const at=t=>sign*yaw({yaw:0},eye,shot,miss,null,t,80);
+        assert.ok(at(10)>at(1) && at(1)>at(0));
+        assert.ok(at(10)-at(0)<5);
+        assert.ok(Math.abs(at(0)-Math.atan2(20,80)*180/Math.PI)<1e-6);
+    }
+});
+
+test('a later retry still pulls when the previous miss already used the closest clear ray',()=>{
+    const yaw=vm.runInNewContext(code+'\nawpApproach;', {Instance:{OnScriptInput(){}}});
+    const eye={x:0,y:0,z:64}, shot=[193,0,3,'weapon_awp',7,false,[1000,0,52]];
+    const miss={offset:20,kind:'side',quick:9}, previous={x:1000,y:20,z:52};
+    const at=t=>yaw({yaw:0},eye,shot,miss,previous,t,93-t);
+    assert.ok(Math.abs(at(93)-at(0))<1e-6);
+    for (let t=9;t>0;t--) assert.ok(at(t)>at(t-1));
+});
+
+test('a scoped lateral miss clears the silhouette without taking the vertical shortcut',()=>{
+    const shooter={GetActiveWeapon:()=>weapon},victim={};
+    for (const sign of [-1,1]){
+        const scene=source.replace('/*__FRAMES__*/[]',JSON.stringify([{lateralAwp:[[80,0,sign*22,'side']]}]));
+        const Instance={OnScriptInput(){},TraceBullet:({end})=>
+            Math.abs(end.y*1000/end.x)<22 ? [{hitEntity:victim}] : []};
+        const point=vm.runInNewContext(scene+
+            '\nplayers.push(shooter,victim); shotPoint([80,0,4,"weapon_awp",7,false,[1000,0,56]],shooter,{x:0,y:0,z:64});',
+            {Instance,shooter,victim});
+        assert.equal(point.z,56);
+        assert.ok(sign*point.y>=27);
+    }
+});
 
 test('USP-S shares a base entity with the P2000 but retains its own model',()=>{
     const matches=vm.runInNewContext(code+'\nmatchesGun',{Instance:{OnScriptInput(){}}});

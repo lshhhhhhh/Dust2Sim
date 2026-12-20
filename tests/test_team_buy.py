@@ -2,6 +2,7 @@ import json
 import unittest
 from seats import SeatGame
 from game import ROUND_TICKS
+from league import POST_ROUND_TICKS
 from loadout import new_half
 from team_buy import BUY_TICKS
 
@@ -66,7 +67,8 @@ class TeamShop(unittest.TestCase):
         self.assertIsNone(self.units[1]["primary"])
         while not g.done:
             self.tick({})
-        self.assertEqual(g.turn, BUY_TICKS + ROUND_TICKS)
+        self.assertEqual(g.won_at, BUY_TICKS + ROUND_TICKS)
+        self.assertEqual(g.turn, g.won_at + POST_ROUND_TICKS)
 
 
 if __name__ == "__main__":

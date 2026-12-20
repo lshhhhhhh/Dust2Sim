@@ -6,6 +6,8 @@ Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in P
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
+**1.5.0** adds [weapon drops and pickups](docs/protocol.md#掉枪捡枪和局后行动) on Dust II. Survivors can fight, retreat or recover guns for five seconds after the outcome is locked. A newly recovered gun takes one second to draw before firing. Survivors keep the actual weapon model across rounds. Existing scripts still work. Players can now use [team radio after death](docs/protocol.md#阵亡后如何报点).
+
 **1.3.0** uses [measured smoke volumes](docs/smoke-volumes.md) at 310 Dust II landings and corrects DEM timing for closely spaced smoke grenades. A stationary AWP held on target for 200 ms can reach a 99% base hit chance on a fully exposed, centred opponent. Use `["knife"]` to run at 250 units/s and `["switch"]` to draw the original gun. The referee now resolves competing jumps to a shared Xbox landing. Existing scripts work unchanged. Simulating a match again can produce a different result.
 
 **1.2.1** adds the Desert Eagle. Both sides can spend $700 with `["buy","deagle"]` and keep their primary. The pistol supports teammate transfers, saves and native DEM playback. Its shot and recovery parameters were calibrated on professional Dust II demos. Existing player scripts can run unchanged.
@@ -26,7 +28,7 @@ Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.3.0/dust2sim_engine-1.3.0-cp312-cp312-win_amd64.whl#sha256=0b8491feb348eaa25246b0dd309b77a315f7aaffa5f735263b45e2b566bedd22"
+.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.5.0/dust2sim_engine-1.5.0-cp312-cp312-win_amd64.whl#sha256=7a56c2c71fe6b484ccbed103274854c4eea74b7c1f726b00bc7415372f7a80c5"
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```

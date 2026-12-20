@@ -23,7 +23,7 @@ import target_clock
 import tracking_state
 import item_state
 from game import distance2
-from loadout import WEAPONS
+from loadout import WEAPONS, weapon_side
 from map_dust2 import XY, exposure_percent
 
 FEATURES = ("intercept", "distance", "shooter_speed", "target_speed", "cover",
@@ -78,9 +78,9 @@ class ItemSequence(shot_profile.Sequence):
         super().__init__(limit)
         self.ledger=item_state.Ledger(RECOVERY)
 
-    def commit(self,key,now,target):
-        # Canonical Dust2Sim slots 0..4 and 5..9 are assigned by side each round.
-        name=WEAPONS[key[1]].names[key[0]//5]
+    def commit(self,key,now,target,name=None):
+        if name is None:
+            name=WEAPONS[key[1]].names[key[0]//5]
         self.ledger.commit(key,name,now)
         super().commit(key,now,target)
 
@@ -119,7 +119,7 @@ def with_pro_aim(base):
             return super().fire_window(targets, begin, end)
 
         def model_name(self, u):
-            return WEAPONS[u["gun"]].names[u["side"]]
+            return WEAPONS[u["gun"]].names[weapon_side(u)]
 
         def shot_angles(self, u, v, kind):
             now = max(self.turn * league.TICK_MS, self.shot_clock)
@@ -199,7 +199,7 @@ def with_pro_aim(base):
             if fired:
                 key = u["id"], u["gun"]
                 self.last_fire[key] = self.shot_clock
-                self.sequence.commit(key, self.shot_clock, self.shots[-1][1])
+                self.sequence.commit(key, self.shot_clock, self.shots[-1][1], self.model_name(u))
                 self.aim_clock.mark(u["id"],v["id"],self.shot_clock,
                     u["side"]!=v["side"] and u["gun"]!="awp" and self.sees_player(u,v))
             return fired
