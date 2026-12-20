@@ -2,7 +2,7 @@
 cimport mechanics as mech
 import math
 import _dust2sim_physics as physics
-import window_route
+from map_dust2 import TRACKS
 from functools import lru_cache
 from typing import NamedTuple
 
@@ -13,6 +13,7 @@ from map_dust2 import AIR_NEXT, EDGES, JUMP_STEPS, JUMP_TAKEOFF, XYZ, routing
 
 RUN_SPEED = {"pistol": (240,240), "smg": (240,240), "rifle": (215,225), "awp": (200,200),
              "deagle": (230,230)}
+KNIFE_SPEED = 250
 WALK_RATIO = .52
 STEP_MS = 25
 ACCELERATE = 5.5
@@ -33,7 +34,7 @@ class Rail(NamedTuple):
     def point(self):
         if self.a == self.b:
             return tuple(XYZ[self.a])
-        track = window_route.TRACKS.get((self.a, self.b))
+        track = TRACKS.get((self.a, self.b))
         if track:
             return track[round(self.fraction * (len(track)-1))]
         return physics.interpolate(XYZ[self.a], XYZ[self.b], self.fraction)
@@ -88,7 +89,7 @@ def advance(state, goal, maximum, cap, detour, jump_allowed):
     if (a,b) in JUMP_STEPS:
         if f==0 and (a,b) in JUMP_TAKEOFF and not jump_allowed(JUMP_TAKEOFF[a,b]):
             return Rail(a,a,0.,0.)
-        track = window_route.TRACKS.get((a,b))
+        track = TRACKS.get((a,b))
         if track:
             n = len(track)-1
             i = round(f*n)
@@ -168,6 +169,14 @@ def conflict(a,b,c,d):
 
 
 def clear_jump(route, uid, states, alive):
+    # A sampled jump is committed before Rail.node switches to the landing.
+    # Respect that claim even while the other player still reports its origin.
+    if route in TRACKS:
+        target = route[-1]
+        for i in alive:
+            s = states[i]
+            if i != uid and s.b == target and (s.a, s.b) in TRACKS and 0 < s.fraction < 1:
+                return False
     return all(i==uid or not paths_clash(route,(states[i].node,)) for i in alive)
 
 
@@ -350,7 +359,7 @@ class GroundGame:
                 self.coords[i]=tuple(XYZ[u["pos"]])
                 self.slide_velocity.pop(i,None)
                 self.contact_chords.pop(i,None)
-            maximum[i]=RUN_SPEED[u["gun"]][u["side"]]
+            maximum[i]=KNIFE_SPEED if u.get("knife") else RUN_SPEED[u["gun"]][u["side"]]
         last_blocked=self.blocked
         self.blocked=set()
         for i in tuple(self.ground_detours):
@@ -402,6 +411,7 @@ class GroundGame:
             starts=self.coords.copy()
             plans=states.copy()
             ends=starts.copy()
+            launches={}
             for i in alive:
                 goal=moves.get(i)
                 limit=maximum[i]
@@ -413,6 +423,8 @@ class GroundGame:
                     free=clear_jump(route,i,states,alive)
                     if not free:
                         self.blocked.add(i)
+                    elif route in TRACKS:
+                        launches.setdefault(route[-1],[]).append(i)
                     return free
                 state=states[i]
                 request=self.relative_moves.get(i)
@@ -432,6 +444,16 @@ class GroundGame:
                     self.next_markers[i]=min((state.node,*EDGES[state.node]),key=lambda n:math.dist(XYZ[n],ends[i]))
                     plans[i]=state.stopped()
                     ends[i]=starts[i]
+            # Simultaneous takeoffs share the same snapshot. Keep one launch
+            # per landing, using the existing seeded priority for ties.
+            for seats in launches.values():
+                if len(seats)>1:
+                    winner=min(seats,key=lambda uid:(uid-self.priority_offset)%10)
+                    for uid in seats:
+                        if uid!=winner:
+                            plans[uid]=states[uid].stopped()
+                            ends[uid]=starts[uid]
+                            self.blocked.add(uid)
             slide_ground.resolve(self,states,plans,starts,ends,alive,moves,maximum)
             # Node transitions happen halfway through a traversal. Record the
             # true sub-tick onset so a replay never treats a step as a jump.
@@ -439,7 +461,7 @@ class GroundGame:
                 p = plans[i]
                 if not isinstance(p, Rail):
                     continue
-                samples = window_route.TRACKS.get((p.a, p.b))
+                samples = TRACKS.get((p.a, p.b))
                 if samples and starts[i] != ends[i]:
                     phase = round(p.fraction * (len(samples)-1))
                     if phase == 1 or begin == 0:

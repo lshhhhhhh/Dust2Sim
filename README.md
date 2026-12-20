@@ -6,6 +6,8 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
 
+**1.3.0** 在沙二的 310 个落点引入[实测三维烟雾](docs/smoke-volumes.md)，并修正多颗烟接连起爆时的 DEM 时间。AWP 站稳架满 200 毫秒、目标完全暴露且准星正对中心时，基础命中率可达 99%。选手可以[切刀跑](docs/protocol.md#地图移动与枪线)。多人同时跳向 Xbox 的同一落点时会依次通过。旧脚本可直接运行，重跑比赛可能改变赛果。
+
 **1.2.1** 新增沙鹰。双方花 700 就能用 `["buy","deagle"]` 更换副武器，可以同时携带步枪。支持队内发枪、存活保枪和原生 DEM 回放。沙鹰使用职业 Dust II 录像单独拟合的射击与恢复参数。旧脚本无须修改。[选手指令](docs/protocol.md)
 
 **1.2.0** 使用 [C++17 和 Cython 编译的裁判](cpp/README.md)，沿用 Python 选手脚本、地图和回放格式。队友堵住 Xbox 落点时，后面的选手会在碰撞边界停住，落点空出后继续前进。烟雾会遮住飞行中的闪光弹，爆闪仍可致盲。实体墙仍能挡闪。重跑旧比赛时，这两项修复可能影响赛果。
@@ -24,7 +26,7 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.2.1/dust2sim_engine-1.2.1-cp312-cp312-win_amd64.whl#sha256=6ed19fedcd30a585dba1e4f01c37a1e272c5e460a3d2e82e119106535a7d8192"
+.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.3.0/dust2sim_engine-1.3.0-cp312-cp312-win_amd64.whl#sha256=0b8491feb348eaa25246b0dd309b77a315f7aaffa5f735263b45e2b566bedd22"
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```
@@ -62,7 +64,7 @@ $lineup = @("player.py") * 5 + @("easy_bot.py") * 5
 
 在匹配版本的 CS2 客户端控制台执行 `playdemo "DEM 文件路径"` 即可观看。随附的 `.recording.json` 记录专服版本、原生命中与裁判判定的差异，以及跳跃和位置修正。实现见[录制入口](native/record_demo.py)、[服务器插件](native/DustReplay.cs)和[逐帧重演脚本](native/replay.js)。
 
-**1.1.3 将 AWP 开镜移到 DEM 录制阶段。** Bot 直接使用 `hold` 和 `shoot`。可见敌人的 AWP 命中率统一使用已有职业数据模型。录制器按移动、观察和逐发时间安排原生开关镜，画面不影响比赛。1.1.2 的显式开镜记录仍按原样重演。
+**1.1.3 将 AWP 开镜移到 DEM 录制阶段。** Bot 直接使用 `hold` 和 `shoot`。1.3.0 起，AWP 在职业数据模型上增加提前架枪修正。录制器按移动、观察和逐发时间安排原生开关镜，画面不影响比赛。1.1.2 的显式开镜记录仍按原样重演。
 
 如需在命中部位无法完全复现时保留检查用 DEM，可在录制命令末尾加 `--preview`。[如何核对差异](docs/native-replay.md#回放和核对)
 

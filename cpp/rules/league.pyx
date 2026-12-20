@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 from bodies import EYE, HEIGHT, RADIUS, WIDTH, box_entry
 
-from locomotion import GroundGame, RUN_SPEED, STEP_MS, WALK_RATIO
+from locomotion import GroundGame, RUN_SPEED, KNIFE_SPEED, STEP_MS, WALK_RATIO
 from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
                   KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
 from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRICES, WEAPONS, magazine, HIT_LOCATIONS, bullet_damage, issue_ammo,
@@ -120,12 +120,14 @@ def smoke_radius(age):
 
 @lru_cache(maxsize=512)
 def smoke_field(tick, layers):
-    """Same-site clouds are concentric. Keep the largest live envelope."""
+    """A same-node refresh never erases a fully bloomed earlier cloud."""
     field = []
     for node, ends in layers:
-        radius = max(smoke_radius(tick + SMOKE_TICKS - end) for end in ends)
+        # On equal radii keep the older, developed volume.
+        radius, age = max((smoke_radius(a), a) for a in
+                          (tick + SMOKE_TICKS - end for end in ends))
         if radius > 0:
-            field.append((node, cover.Smoke(tuple(XYZ[node]), radius)))
+            field.append((node, cover.landed_smoke(node, age, radius)))
     return tuple(field)
 
 
@@ -277,7 +279,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.2.1", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.3.0", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
@@ -292,6 +294,7 @@ class LeagueGame(GroundGame, Game):
                                  smoke_hit_cap_pct=100*SMOKE_SOUND_HIT_CAP),
                     movement=dict(lateral=dict(units="CS2",directions=16,sample_spacing=lateral.SPACING,
                                                max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
+                                  knife_speed_ups=KNIFE_SPEED,
                                   contact_response="sweep_slide",body_width=WIDTH,body_height=HEIGHT,objective_reach=STEP,
                                   jump_routes=[list(route) for route in JUMP_ROUTES],
                                   sampled_edges=NAV["sampled_edges"]),
@@ -327,7 +330,7 @@ class LeagueGame(GroundGame, Game):
             return len(args) == 1 and type(args[0]) is int and 0 <= args[0] < len(XY)
         if op == "look":
             return len(args) == 1 and type(args[0]) is int and 0 <= args[0] < 360
-        if op in ("reload", "switch", "drop_c4"):
+        if op in ("reload", "switch", "knife", "drop_c4"):
             return not args
         return super().valid_action(op,args)
 
@@ -350,8 +353,8 @@ class LeagueGame(GroundGame, Game):
         return tuple(cloud for _, cloud in self.cloud_field())
 
     def visible(self, a, b):
-        return static_visible(a,b) and not any(
-            cloud.blocks(cover.eye(XYZ[a]), cover.eye(XYZ[b])) for _, cloud in self.cloud_field())
+        return static_visible(a,b) and (not self.smoke or not cover.obscured(
+            cover.eye(XYZ[a]), cover.eye(XYZ[b]), self.optical_smoke()))
 
     def node_in_view(self, u, node):
         return u["blind_until"] <= self.turn and in_view(self.coordinate(u), u["yaw"], XYZ[node])
@@ -366,8 +369,8 @@ class LeagueGame(GroundGame, Game):
         if not self.terrain_clear(u, node):
             return False
         origin = self.coordinate(u)
-        return not any(c.blocks(cover.eye(origin), cover.eye(XYZ[node]))
-                       for n,c in self.cloud_field() if n != exclude)
+        return not self.smoke or not cover.obscured(cover.eye(origin), cover.eye(XYZ[node]),
+                                                   (c for n,c in self.cloud_field() if n != exclude))
 
     def perceives(self, u, node):
         return self.node_in_view(u, node) and self.clear_node(u, node)
@@ -725,6 +728,20 @@ class LeagueGame(GroundGame, Game):
                 # Committed traversal, including when a player requests a stop or shot.
                 orders[uid] = ["move", AIR_NEXT.get(pos,self.rails[uid].b)]
             op, *args = orders.get(uid, ["wait"])
+            # The knife is a movement stance. Keep gun, ammo and inventory intact.
+            # Both drawing and stowing take one decision, even on pistol rounds.
+            if op == "knife" or (u.get("knife") and op == "switch"):
+                if not u["reload_at"] and gun_ready_at(u) <= self.turn:
+                    if op == "switch":
+                        u.pop("knife")
+                    elif not u.get("knife"):
+                        u["knife"] = True
+                    u["ready"] = self.turn + 1
+                orders[uid] = ["wait"]
+                op, args = "wait", []
+            if u.get("knife") and op in ("shoot", "reload"):
+                orders[uid] = ["wait"]
+                op, args = "wait", []
             if op in ("use","drop_c4") and self.turn < u["hands_after_throw"]:
                 orders[uid] = ["wait"]
                 op, args = "wait", []
@@ -750,14 +767,14 @@ class LeagueGame(GroundGame, Game):
             elif op == "hold":
                 self.aim_nodes[uid] = args[0]
                 heading = self.point_heading(u, XYZ[args[0]])
-                if (pos != args[0] and u["speed"] == 0 and gun_ready_at(u) <= self.turn
+                if (not u.get("knife") and pos != args[0] and u["speed"] == 0 and gun_ready_at(u) <= self.turn
                         and u["ammo"][u["gun"]] and self.perceives(u,args[0])
                         and self.covers_angle(u, u["yaw"], args[0])):
                     self.angle_watches[uid] = (heading,args[0])
             elif op == "watch_exit" and args[0] in self.smoke_cues(u):
                 self.aim_nodes[uid] = args[0]
                 heading = self.point_heading(u, XYZ[args[0]])
-                if gun_ready_at(u) <= self.turn and u["ammo"][u["gun"]]:
+                if not u.get("knife") and gun_ready_at(u) <= self.turn and u["ammo"][u["gun"]]:
                     self.exit_watches[uid] = args[0]
             elif op in ("strafe","walk") and len(args)==2:
                 goal, focus = args
@@ -864,7 +881,7 @@ class LeagueGame(GroundGame, Game):
         """Hearing locates a tap. It cannot clear smoke on the current sightline."""
         if self.smoke and chance > SMOKE_SOUND_HIT_CAP:
             start, end = cover.eye(self.coordinate(u)), cover.eye(point)
-            if any(cloud.blocks(start, end) for _, cloud in self.cloud_field()):
+            if cover.obscured(start, end, self.optical_smoke()):
                 return SMOKE_SOUND_HIT_CAP
         return chance
 
@@ -929,6 +946,8 @@ class LeagueGame(GroundGame, Game):
         pending = []
         for uid, target, steadiness, watch in targets:
             actor = self.units[uid]
+            if actor.get("knife"):
+                continue
             opponent = self.units[target]
             node = self.shot_aim(actor,opponent)
             if node is None:
@@ -1224,7 +1243,9 @@ class LeagueGame(GroundGame, Game):
     def frame(self):
         nodes=getattr(self,"aim_nodes",[None]*len(self.units))
         radii = {n: round(c.eye_radius(XYZ[n][2]), 4) for n,c in self.cloud_field()}
+        knives = [u["id"] for u in self.units if u.get("knife") and u["hp"]]
         return dict(super().frame(), units=[[*self.coords[u["id"]][:2], u["hp"],u["progress"],u["pos"]] for u in self.units],
+                    **({"knives":knives} if knives else {}),
                     smoke_eye_radii=[radii.get(n, 0.) for n in self.smoke],
                     ground_z=[p[2] for p in self.coords], lateral_moves=[lateral.status(p,self.relative_moves.get(i)) for i,p in enumerate(self.rails)],ground_mid=self.midpoint, ground_steps=self.ground_samples,
                     sampled_motion=self.sampled_motion,

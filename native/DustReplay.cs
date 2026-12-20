@@ -23,7 +23,8 @@ public partial class DustReplay : BasePlugin
     private string[] names;
     private CCSPlayerController[] actors;
     private CCSPlayerController rig;
-    private CCSPlayerController smokeBot;
+    private readonly List<CCSPlayerController> smokeBots = new();
+    private int smokeLanes;
     private bool hasRig;
     private bool hasSmokes;
     private IBotControllerApi controls;
@@ -48,8 +49,8 @@ public partial class DustReplay : BasePlugin
     private readonly bool[] wantScope = new bool[10];
     private readonly bool[] lastScope = new bool[10];
     private readonly int[] scopeRetry = new int[10];
-    private List<(int prepTick, int throwTick, float x, float y, float z, int until)> smokeJobs = new();
-    private readonly Queue<(Vector position,int until)> pendingSmokePos = new();
+    private readonly List<(int lane, int prepTick, int throwTick, float x, float y, float z, int until)> smokeJobs = new();
+    private readonly Dictionary<uint,Queue<(Vector position,int until)>> pendingSmokePos = new();
     private readonly Dictionary<int,List<CSmokeGrenadeProjectile>> smokeEnds = new();
     private readonly float[] pullPitch = new float[10], pullYaw = new float[10];
     private readonly int[] lastBurstShot = Enumerable.Repeat(-1000,10).ToArray();
@@ -172,16 +173,20 @@ public partial class DustReplay : BasePlugin
         }
         if (clip[0].TryGetProperty("smokes", out var smokesProp))
         {
-            int nextFreeTick = 0;
-            foreach (var sm in smokesProp.EnumerateArray())
+            // A helper needs 8 ticks to arm and 20 more to be reusable.
+            // Only overlapping throws need another helper. Never slide the cue.
+            var ready = new List<int>();
+            foreach (var sm in smokesProp.EnumerateArray().OrderBy(sm => sm[0].GetInt32()))
             {
-                int targetTick = sm[0].GetInt32();
-                int prepTick = Math.Max(nextFreeTick, targetTick - 101);
+                int prepTick = sm[0].GetInt32() - 101;
+                int lane = ready.FindIndex(t => t <= prepTick);
+                if (lane < 0) { lane=ready.Count; ready.Add(0); }
                 int throwTick = prepTick + 8;
-                nextFreeTick = throwTick + 20;
-                smokeJobs.Add((prepTick, throwTick, sm[1].GetSingle(), sm[2].GetSingle(), sm[3].GetSingle(),
+                ready[lane] = throwTick + 20;
+                smokeJobs.Add((lane, prepTick, throwTick, sm[1].GetSingle(), sm[2].GetSingle(), sm[3].GetSingle(),
                               sm.GetArrayLength()>4 ? sm[4].GetInt32() : int.MaxValue));
             }
+            smokeLanes = ready.Count;
             hasSmokes = smokeJobs.Count > 0;
         }
         var settings = Path.Combine(ModuleDirectory, "film.json");
@@ -281,7 +286,7 @@ public partial class DustReplay : BasePlugin
                 int seat = Array.FindIndex(actors, p => p.Slot == e.Userid.Slot);
                 if (seat >= 0) lastBurstShot[seat] = ticks;
             }
-            if (timedFire != null && e.Userid != null && e.Userid.PlayerName != "Smoke-Rig" && !IsUtilityWeapon(e.Weapon))
+            if (timedFire != null && e.Userid != null && !smokeBots.Any(p => p.Slot == e.Userid.Slot) && !IsUtilityWeapon(e.Weapon))
                 Log($"fire {ticks-FirstTick} {e.Userid.PlayerName} {e.Weapon}");
             return HookResult.Continue;
         });
@@ -291,7 +296,7 @@ public partial class DustReplay : BasePlugin
             return HookResult.Continue;
         });
         RegisterEventHandler<EventSmokegrenadeDetonate>((e,_) => {
-            Log($"smoke_detonate tick={ticks-FirstTick} pos=({e.X:F1},{e.Y:F1},{e.Z:F1})");
+            Log(FormattableString.Invariant($"smoke_detonate tick={ticks-FirstTick} pos=({e.X:F1},{e.Y:F1},{e.Z:F1})"));
             return HookResult.Continue;
         });
         RegisterListener<Listeners.OnEntitySpawned>(ent => {
@@ -304,8 +309,10 @@ public partial class DustReplay : BasePlugin
                     if (ent.IsValid && pendingSmokePos.Count>0)
                     {
                         var proj = ent.As<CSmokeGrenadeProjectile>();
-                        if(smokeBot==null || proj.Thrower.Value?.Index!=smokeBot.PlayerPawn.Value?.Index) return;
-                        var (target,until) = pendingSmokePos.Dequeue();
+                        var thrower = proj.Thrower.Value;
+                        if(thrower == null || !pendingSmokePos.TryGetValue(thrower.Index,out var pending) || pending.Count==0) return;
+                        var (target,until) = pending.Dequeue();
+                        if (pending.Count==0) pendingSmokePos.Remove(thrower.Index);
                         if (ticks-FirstTick>=until) { proj.Remove(); return; }
                         if (until!=int.MaxValue) {
                             if (!smokeEnds.TryGetValue(until,out var list)) smokeEnds[until]=list=new();
@@ -491,13 +498,13 @@ public partial class DustReplay : BasePlugin
         }
         if ((hasRig || hasSmokes) && ticks == 520)
         {
-            int extraQuota = 10 + (hasRig ? 1 : 0) + (hasSmokes ? 1 : 0);
+            int extraQuota = 10 + (hasRig ? 1 : 0) + smokeLanes;
             Server.ExecuteCommand($"bot_quota {extraQuota}");
         }
         if (hasRig && ticks >= 520 && ticks < FirstTick && rig == null)
         {
             var extra = Utilities.GetPlayers().FirstOrDefault(p => p.IsBot && p.TeamNum >= 2 &&
-                actors.All(a => a.Slot != p.Slot) && (smokeBot == null || p.Slot != smokeBot.Slot));
+                actors.All(a => a.Slot != p.Slot) && smokeBots.All(b => b.Slot != p.Slot));
             if (extra != null && extra.PawnIsAlive)
             {
                 rig=extra;
@@ -513,14 +520,15 @@ public partial class DustReplay : BasePlugin
             }
             else if (extra != null && ticks%16==0) extra.Respawn();
         }
-        if (hasSmokes && ticks >= 520 && ticks < FirstTick && smokeBot == null)
+        if (hasSmokes && ticks >= 520 && ticks < FirstTick && smokeBots.Count < smokeLanes)
         {
             var extra = Utilities.GetPlayers().FirstOrDefault(p => p.IsBot && p.TeamNum >= 2 &&
-                actors.All(a => a.Slot != p.Slot) && (rig == null || p.Slot != rig.Slot));
+                actors.All(a => a.Slot != p.Slot) && (rig == null || p.Slot != rig.Slot) && smokeBots.All(b => b.Slot != p.Slot));
             if (extra != null && extra.PawnIsAlive)
             {
-                smokeBot = extra;
-                smokeBot.PlayerName = "Smoke-Rig";
+                var smokeBot = extra;
+                smokeBots.Add(extra);
+                smokeBot.PlayerName = smokeBots.Count == 1 ? "Smoke-Rig" : $"Smoke-Rig-{smokeBots.Count}";
                 Utilities.SetStateChanged(smokeBot, "CBasePlayerController", "m_iszPlayerName");
                 controls.Lock(smokeBot.Slot, LockKind.All);
                 smokeBot.RemoveWeapons();
@@ -577,47 +585,56 @@ public partial class DustReplay : BasePlugin
             PlayUtility(ticks-FirstTick);
         if (ticks >= FirstTick-16 && ticks < FirstTick && actors?.Length == 10)
             ReplayScopes(ticks - FirstTick);
+        // Early smoke cues are prepared during SourceTV preroll.
+        if (hasSmokes && ticks >= FirstTick-101 && ticks <= finalTick)
+        {
+            int relTick = ticks - FirstTick;
+            foreach (var job in smokeJobs)
+            {
+                if (relTick != job.prepTick && relTick != job.throwTick) continue;
+                if (job.lane >= smokeBots.Count || !smokeBots[job.lane].PawnIsAlive) {
+                    Log($"smoke_helper_missing lane={job.lane} tick={relTick}");
+                    continue;
+                }
+                var smokeBot = smokeBots[job.lane];
+                var spawn = smokeBot.PlayerPawn.Value;
+                if (relTick == job.prepTick && spawn != null)
+                {
+                    smokeBot.RemoveWeapons();
+                    smokeBot.GiveNamedItem("weapon_smokegrenade");
+                    spawn.Effects |= 0x10u | 0x20u;
+                    Utilities.SetStateChanged(spawn, "CBaseEntity", "m_fEffects");
+                    // Keep the helper outside the playing area. Only the
+                    // projectile is moved to the recorded landing position.
+                    spawn.Teleport(new Vector(0, 0, -4000), new QAngle(85f, 0f, 0f), new Vector(0, 0, 0));
+                    Log($"smoke_prep tick={relTick} pos=({job.x:F1},{job.y:F1},{job.z:F1})");
+                }
+                else if (relTick == job.throwTick && spawn != null)
+                {
+                    var inv = spawn.WeaponServices;
+                    var nade = inv?.ActiveWeapon.Value;
+                    if (nade != null)
+                    {
+                        nade.NextPrimaryAttackTick = 0;
+                        nade.NextPrimaryAttackTickRatio = 0;
+                        nade.NextSecondaryAttackTick = 0;
+                        nade.NextSecondaryAttackTickRatio = 0;
+                        nade.Effects |= 0x20u;
+                        Utilities.SetStateChanged(nade, "CBaseEntity", "m_fEffects");
+                    }
+                    if (inv != null) inv.As<CCSPlayer_WeaponServices>().NextAttack = 0;
+                    if (!pendingSmokePos.TryGetValue(spawn.Index, out var queue))
+                        pendingSmokePos[spawn.Index] = queue = new();
+                    queue.Enqueue((new Vector(job.x, job.y, job.z + 6f),job.until));
+                    controls.InjectUsercmd(smokeBot.Slot, 2048, 120);
+                    Log($"smoke_throw tick={relTick} hasNade={nade?.DesignerName}");
+                }
+            }
+        }
         if (ticks >= FirstTick && ticks <= finalTick+damageDelay && actors?.Length == 10)
         {
             // The game consumes the requested button on its following command tick.
             int frame=Math.Min(clip.GetArrayLength()-1,(ticks-FirstTick+1)*5/64);
-            if(hasSmokes && smokeBot != null && smokeBot.PawnIsAlive)
-            {
-                int relTick = ticks - FirstTick;
-                var spawn = smokeBot.PlayerPawn.Value;
-                foreach (var job in smokeJobs)
-                {
-                    if (relTick == job.prepTick && spawn != null)
-                    {
-                        smokeBot.RemoveWeapons();
-                        smokeBot.GiveNamedItem("weapon_smokegrenade");
-                        spawn.Effects |= 0x10u | 0x20u;
-                        Utilities.SetStateChanged(spawn, "CBaseEntity", "m_fEffects");
-                        // Keep the helper outside the playing area. Only the
-                        // projectile is moved to the recorded landing position.
-                        spawn.Teleport(new Vector(0, 0, -4000), new QAngle(85f, 0f, 0f), new Vector(0, 0, 0));
-                        Log($"smoke_prep tick={relTick} pos=({job.x:F1},{job.y:F1},{job.z:F1})");
-                    }
-                    else if (relTick == job.throwTick && spawn != null)
-                    {
-                        var inv = spawn.WeaponServices;
-                        var nade = inv?.ActiveWeapon.Value;
-                        if (nade != null)
-                        {
-                            nade.NextPrimaryAttackTick = 0;
-                            nade.NextPrimaryAttackTickRatio = 0;
-                            nade.NextSecondaryAttackTick = 0;
-                            nade.NextSecondaryAttackTickRatio = 0;
-                            nade.Effects |= 0x20u;
-                            Utilities.SetStateChanged(nade, "CBaseEntity", "m_fEffects");
-                        }
-                        if (inv != null) inv.As<CCSPlayer_WeaponServices>().NextAttack = 0;
-                        pendingSmokePos.Enqueue((new Vector(job.x, job.y, job.z + 6f),job.until));
-                        controls.InjectUsercmd(smokeBot.Slot, 2048, 120);
-                        Log($"smoke_throw tick={relTick} hasNade={nade?.DesignerName}");
-                    }
-                }
-            }
             if(jumpCommands != null)
                 foreach(var job in jumpCommands[ticks-FirstTick]) {
                     int seat=job[1].GetInt32();

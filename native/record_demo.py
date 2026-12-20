@@ -3,7 +3,7 @@ import argparse
 from collections import Counter
 from camera_turns import stage_turns, turn_report
 from scope_tape import audit_scopes, scope_track
-from smoke_cues import native_smoke_cues, recording_frames
+from smoke_cues import native_smoke_cues, recording_frames, verify_smoke_timing
 from spawn_vaults import repair_spawn_vaults
 import bisect
 import hashlib
@@ -158,12 +158,17 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
     if not 1<=number<=len(data["rounds"]):
         raise ValueError("Round outside replay")
     r=data["rounds"][number-1]
-    if r["header"].get("build")!=2000950 or r["header"].get("tick_ms")!=200:
-        raise ValueError("Expected Dust II build 2000950 at 5 Hz")
-    graph = HERE.parent/"dust2/navigation.json"
-    navigation = r["header"].get("navigation")
-    if navigation in ("dust2/navigation-1.1.1.json", "dust2/navigation-1.1.7.json"):
-        graph = graph.with_name(Path(navigation).name)
+    header=r["header"]
+    map_name=header.get("map","de_dust2")
+    if header.get("tick_ms")!=200:
+        raise ValueError("Expected replay at 5 Hz")
+    navigation = header.get("navigation")
+    if map_name=="de_dust2" and header.get("build")==2000950:
+        graph = HERE.parent/"dust2/navigation.json"
+        if navigation in ("dust2/navigation-1.1.1.json", "dust2/navigation-1.1.7.json"):
+            graph = graph.with_name(Path(navigation).name)
+    else:
+        raise ValueError("Expected Dust II build 2000950")
     nav=json.loads(graph.read_bytes())["nodes"]
     frames=source_frames if source_frames is not None else recording_frames(r["frames"],start,seconds)
     if not frames or any(b["t"]!=a["t"]+1 for a,b in zip(frames,frames[1:])):
@@ -188,7 +193,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
             actors.append([*[round(x,2) for x in (*pos,pitch,yaw)],u[2]])
             choices={"awp":"awp","deagle":"deagle","rifle":"ak47" if i<5 else "m4a1","smg":"mac10" if i<5 else "mp9",
                      "pistol":"glock" if i<5 else ("usp_silencer" if "shot_offsets_ms" in frame else "hkp2000")}
-            guns.append("weapon_"+choices[kit[1]])
+            guns.append("weapon_knife" if i in frame.get("knives", ()) else "weapon_"+choices[kit[1]])
         clip.append(dict(p=actors,guns=guns,shots=[[s[0],s[1],s[4]] for s in frame["shots"]]))
         for damage in frame.get("area_damage",()):
             seat=damage["seat"]
@@ -727,6 +732,7 @@ def record(args):
                         ignore=shutil.ignore_patterns("*.dem","*.log","*.dmp","*.mdmp","*.tmp"))
         csgo=game/"csgo"
         costume_dir = mount_costumes(game,args.costumes) if getattr(args,"costumes",None) else None
+        map_name = data["rounds"][args.round-1]["header"].get("map","de_dust2")
         server_build = compatible_server(game)
         css=csgo/"addons/counterstrikesharp"
         plugin=css/"plugins/DustReplay"
@@ -739,10 +745,10 @@ def record(args):
         finish_models = sorted({model for side in finishes for model in side.values()})
         script_template = (HERE/"replay.js").read_text("utf8").replace("/*__MODELS__*/[]",json.dumps(cast)).replace("/*__FINISHES__*/[]",json.dumps(finishes))
         cmd=[str(game/"bin/win64/cs2.exe"),"-dedicated","-insecure","-console","-condebug","-ip","127.0.0.1",
-             *(["-maxplayers_override","20"] if (camera_track or "smokes" in clip[0]) else []),
+             *(["-maxplayers_override","24"] if (camera_track or "smokes" in clip[0]) else []),
              "-port",str(args.port),"+sv_lan","1","+sv_hibernate_when_empty","0","+sv_hibernate_postgame_delay","0",
              "+tv_port",str(args.port+1),"+tv_enable","1",
-             "+tv_transmitall","1","+tv_snapshotrate","64","+map","de_dust2"]
+             "+tv_transmitall","1","+tv_snapshotrate","64","+map",map_name]
         log=stage/"server.txt"
         native_log=plugin/"capture.log"
         preview = getattr(args, "preview", False)
@@ -827,17 +833,23 @@ def record(args):
         start_frame = frames[0]
         origin = stop_tick(demo) - span - start_frame["t"]*64/5
         first_demo_tick = stop_tick(demo) - span
-        smoke_windows = [[first_demo_tick+row[0], first_demo_tick+(row[4] if len(row)>4 else span+1)]
-                         for row in clip[0].get("smokes",())]
+        cues = clip[0].get("smokes",())
+        smoke_timing = verify_smoke_timing(cues,native_log.read_text("utf8").splitlines())
+        # Tape span includes the final command tick only in the legacy
+        # (no timed fire array) recorder. Native smoke events use FirstTick
+        # in both modes. Preserve the established player/camera clock.
+        smoke_origin = first_demo_tick + int("fire" not in clip[0])
+        smoke_windows = [[smoke_origin+times["actual"], smoke_origin+row[4] if len(row)>4 else first_demo_tick+span+1]
+                         for row,times in zip(cues,smoke_timing)]
         with demo.open("rb") as source:
             digest = hashlib.file_digest(source,"sha256").hexdigest()
         with tempfile.NamedTemporaryFile(dir=args.output.parent,delete=False) as dest, demo.open("rb") as src:
             shutil.copyfileobj(src,dest)
         os.replace(dest.name,args.output)
     with tempfile.NamedTemporaryFile(dir=args.output.parent, delete=False) as meta:
-        meta.write(json.dumps(dict(demo_sha256=digest, recorder=recorder_fingerprint().hex(), server_build=server_build,
+        meta.write(json.dumps(dict(demo_sha256=digest, recorder=recorder_fingerprint().hex(), server_build=server_build, map=map_name,
                                    round_origin_tick=origin, first_frame_time=start_frame["t"]*.2, tick_rate=64, recoil_mode=recoil_mode,
-                                   requested_start=args.start, smoke_windows=smoke_windows,
+                                   requested_start=args.start, smoke_windows=smoke_windows, smoke_timing=smoke_timing,
                                    preview=preview, hitgroups=hitgroup_report,
                                    timed_shots=timed_shots, rules_version=data["rounds"][args.round-1]["header"].get("rules_version"),
                                    camera_turns=turn_report(clip),

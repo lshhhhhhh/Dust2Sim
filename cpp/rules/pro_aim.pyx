@@ -7,7 +7,8 @@ crosshair yaw error 31.25 ms before the shot, whether the shot continues a burst
 and for some guns the error 203 ms before and whether the angle was held/tracked.
 
 The model replaces the hit chance of a shot at a visible enemy. Steadiness,
-radio distraction and flash recovery still scale it. All visible-enemy AWP shots use the fitted AWP model.
+radio distraction and flash recovery still scale it. A fully exposed target
+crossing a settled AWP sightline has a separate near-centre correction.
 Hearing-only estimates retain their conservative cap.
 """
 from collections import deque
@@ -28,6 +29,8 @@ from map_dust2 import XY, exposure_percent
 FEATURES = ("intercept", "distance", "shooter_speed", "target_speed", "cover",
             "recent_yaw", "followup", "early_yaw", "held", "tracked")
 WIDTH = {"geometry": 5, "recent": 6, "preaim": 8, "history": 10}
+# Gameplay target for a perfectly held AWP, not an estimate from the DEMs.
+AWP_CENTRE_HIT = .99
 ARTIFACT = json.loads((ASSETS.parent / "pro_aim_models.json").read_text("utf-8"))
 if ARTIFACT["format"] != "dust-pro-angle-2" or tuple(ARTIFACT["features"]) != FEATURES:
     raise ValueError("Unknown shot model")
@@ -201,6 +204,35 @@ def with_pro_aim(base):
                     u["side"]!=v["side"] and u["gun"]!="awp" and self.sees_player(u,v))
             return fired
 
+        def held_awp_chance(self, p, u, v, recent):
+            # The shoot command itself turns the actor. Check the preceding
+            # sightline against the crossing point, not the post-command yaw.
+            now = max(self.turn * league.TICK_MS, self.shot_clock)
+            since = now - league.TICK_MS
+            if (recent is None or u["speed_ups"] or u.get("knife") or u["reload_at"]
+                    or league.gun_ready_at(u) * league.TICK_MS > since):
+                return p
+            origin, target = self.coordinate(u), self.coordinate(v)
+            width = math.degrees(math.atan2(league.PLAYER_RADIUS, math.dist(origin[:2], target[:2])))
+            # Stay within one body radius for the hold. At 31 ms the actual
+            # target (which may be moving) must also be in the central half.
+            error = max(2 * recent, yaw_error(origin, u["yaw"], target))
+            previous = now
+            for stamp, people, _ in reversed(self.view_samples):
+                pos, yaw, alive, blind = people[u["id"]]
+                if (previous - stamp > league.STEP_MS or not alive or blind
+                        or math.dist(pos, origin) > 1e-6):
+                    return p
+                error = max(error, yaw_error(pos, yaw, target))
+                if error >= width:
+                    return p
+                if stamp <= since:
+                    # Smoothly return to the pro fit at the edge. No extra roll.
+                    weight = (1 - (error / width) ** 2) ** 2
+                    return p + max(0., AWP_CENTRE_HIT - p) * weight
+                previous = stamp
+            return p
+
         def adjusted(self, model, u, steadiness, d2, ups, exposure, angles, *, visible=None):
             distance = math.sqrt(d2) * cover.SCALE
             offset = 0.
@@ -223,6 +255,8 @@ def with_pro_aim(base):
                 p=math.fsum(expected(v) for v in bins)/len(bins)
             else:
                 p=shot_profile.adjust(p,offset)
+            if visible is not None and u["gun"] == "awp" and exposure == 100:
+                p = self.held_awp_chance(p, u, visible, angles[1])
             # Professional samples exclude flash; radio and other explicit relative penalties belong to the game.
             if steadiness is not None:
                 p *= min(1., steadiness / max(1, u["steadiness"]))

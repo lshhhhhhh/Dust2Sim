@@ -1,2 +1,3 @@
 include release.json requirements.txt
+recursive-include smoke_data *.smk
 recursive-include cpp *.cpp *.hpp *.pyx *.pxd

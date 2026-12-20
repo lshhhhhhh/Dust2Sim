@@ -57,3 +57,45 @@ def native_smoke_cues(frames, nodes):
                 row.append(round((frame["t"]-first)*64/5))
         previous_clouds = active
     return cues
+
+
+def verify_smoke_timing(cues, lines):
+    """Match detonation events by position, including simultaneous and repeated throws.
+
+    All ticks here are relative to the recorder's FirstTick. A stock projectile
+    can move one or two engine ticks either way. A delayed helper or missing
+    cloud is a failed recording, not an acceptable change to the timetable.
+    """
+    from collections import Counter
+    import math
+    import re
+
+    observed = []
+    for line in lines:
+        if line.startswith("smoke_helper_missing"):
+            raise RuntimeError(line)
+        if line.startswith("smoke_detonate "):
+            m = re.fullmatch(r"smoke_detonate tick=(-?\d+) pos=\(([^)]+)\)", line)
+            if not m:
+                raise RuntimeError(f"Malformed smoke event: {line}")
+            observed.append((int(m[1]), tuple(map(float,m[2].split(",")))))
+    counts = Counter(cue[0] for cue in cues)
+    report = []
+    for planned, x, y, z, *_ in cues:
+        expected = (x,y,z+6)
+        # The source log is rounded to one decimal place per coordinate.
+        matches = [(abs(t-planned), index) for index,(t,p) in enumerate(observed)
+                   if math.dist(p,expected) <= .15]
+        if not matches:
+            raise RuntimeError(f"Missing native smoke at tick {planned}, position {expected}")
+        delta,index = min(matches)
+        actual,_ = observed.pop(index)
+        # In the ten-way stress test all ten projectiles snapped together,
+        # but the server emitted their events over 5 ticks. Keep every actual
+        # time. A serial-helper slip (up to 28 ticks) is still a hard error.
+        if delta > max(2, (counts[planned]+1)//2 + 1):
+            raise RuntimeError(f"Late or early native smoke at {expected}: expected {planned}, got {actual}")
+        report.append(dict(planned=planned, actual=actual, offset=actual-planned))
+    if observed:
+        raise RuntimeError(f"Unexpected native smoke: {observed[0]}")
+    return report

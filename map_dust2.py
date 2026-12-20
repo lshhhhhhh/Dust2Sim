@@ -11,7 +11,10 @@ import _dust2sim_physics as physics
 import window_route
 
 
-ASSETS = Path(__file__).with_name("dust2")
+MAP = "dust2"
+MAP_NAME = "de_" + MAP
+TRACKS = window_route.TRACKS
+ASSETS = Path(__file__).with_name(MAP)
 NAV = window_route.graph((ASSETS / "navigation.json").read_bytes())
 
 
@@ -173,4 +176,4 @@ SMOKE_RADIUS = 34
 def smoke_blocks(a,b,center):
     """Node-to-node sightline through one fully developed cloud."""
     import cover
-    return cover.Smoke(XYZ[center], SMOKE_RADIUS).blocks(cover.eye(XYZ[a]), cover.eye(XYZ[b]))
+    return cover.landed_smoke(center, 15, SMOKE_RADIUS).blocks(cover.eye(XYZ[a]), cover.eye(XYZ[b]))

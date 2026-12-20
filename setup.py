@@ -22,7 +22,7 @@ flags = (["/std:c++17", "/fp:strict", "/bigobj", "/utf-8", "/GL-"] if os.name ==
 
 rules = [
     Extension(path.stem, [path.as_posix()], language="c++", extra_compile_args=flags,
-              include_dirs=["cpp"], depends=["cpp/mechanics.hpp"])
+              include_dirs=["cpp"], depends=["cpp/mechanics.hpp"] + (["cpp/smoke_volume.hpp"] if path.stem == "cover" else []))
     for path in sorted(Path("cpp/rules").glob("*.pyx"))
 ]
 kernels = Extension(

@@ -6,6 +6,8 @@ Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in P
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
+**1.3.0** uses [measured smoke volumes](docs/smoke-volumes.md) at 310 Dust II landings and corrects DEM timing for closely spaced smoke grenades. A stationary AWP held on target for 200 ms can reach a 99% base hit chance on a fully exposed, centred opponent. Use `["knife"]` to run at 250 units/s and `["switch"]` to draw the original gun. The referee now resolves competing jumps to a shared Xbox landing. Existing scripts work unchanged. Simulating a match again can produce a different result.
+
 **1.2.1** adds the Desert Eagle. Both sides can spend $700 with `["buy","deagle"]` and keep their primary. The pistol supports teammate transfers, saves and native DEM playback. Its shot and recovery parameters were calibrated on professional Dust II demos. Existing player scripts can run unchanged.
 
 **1.2.0** ships a [C++17 and Cython referee](cpp/README.md). Python player scripts, map data and replay formats stay compatible. A teammate blocking an Xbox landing no longer causes an out-of-range trajectory read. Smoke can hide an incoming flashbang, but its burst can still blind players through smoke. Solid cover still blocks the burst. These fixes can change the outcome of rerun matches.
@@ -24,7 +26,7 @@ Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.2.1/dust2sim_engine-1.2.1-cp312-cp312-win_amd64.whl#sha256=6ed19fedcd30a585dba1e4f01c37a1e272c5e460a3d2e82e119106535a7d8192"
+.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.3.0/dust2sim_engine-1.3.0-cp312-cp312-win_amd64.whl#sha256=0b8491feb348eaa25246b0dd309b77a315f7aaffa5f735263b45e2b566bedd22"
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```
@@ -63,7 +65,7 @@ The recorder uses a local Windows CS2 server. The tested setup uses server build
 
 Open the console in a matching CS2 client and enter `playdemo "path/to/round01.dem"`. The accompanying `.recording.json` lists the server build, discrepancies between native and simulated hits, and corrections to jumps and positions. [Recorder](native/record_demo.py) · [Server plugin](native/DustReplay.cs) · [Replay script](native/replay.js)
 
-**Version 1.1.3 moves AWP zoom into DEM recording.** Bots use the normal `hold` and `shoot` actions. Visible opponents use the fitted AWP model. The recorder schedules native zoom around movement, observed angles and shot times. These camera cues never affect match results. Older tapes with explicit zoom still play as recorded. Compare planned and native views in `awp_scope.shots`.
+**Version 1.1.3 moves AWP zoom into DEM recording.** Bots use the normal `hold` and `shoot` actions. Version 1.3.0 adjusts the fitted model for a steady, centred AWP hold. The recorder schedules native zoom around movement, observed angles and shot times. These camera cues never affect match results. Older tapes with explicit zoom still play as recorded. Compare planned and native views in `awp_scope.shots`.
 
 If a contact hits a different body part, the default export stops. Pass `--preview` to keep a review copy with the differences listed under `hitgroups.discrepancies`.
 
