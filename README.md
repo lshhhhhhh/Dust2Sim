@@ -6,6 +6,8 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
 
+**1.5.1** 使用科隆 Major 2026 的[跨地图比赛样本](docs/rifle-sources.json)重新拟合了 AK-47 和 M4A4 的逐发命中率。定位时间、伤害、射速、其他武器和脚本接口保持不变。需要复现旧赛果时，请使用回放对应的裁判版本。
+
 **1.5.0** 在沙二加入[掉枪、捡枪和局后行动](docs/protocol.md#掉枪捡枪和局后行动)。存活者有 5 秒时间追击、撤退或换枪。新捡的枪要拔出 1 秒才能开火。存活到结算可把对方的枪带进下一局。旧脚本可继续运行，选手现在可以[阵亡后报点](docs/protocol.md#阵亡后如何报点)。
 
 **1.3.0** 在沙二的 310 个落点引入[实测三维烟雾](docs/smoke-volumes.md)，并修正多颗烟接连起爆时的 DEM 时间。AWP 站稳架满 200 毫秒、目标完全暴露且准星正对中心时，基础命中率可达 99%。选手可以[切刀跑](docs/protocol.md#地图移动与枪线)。多人同时跳向 Xbox 的同一落点时会依次通过。旧脚本可直接运行，重跑比赛可能改变赛果。
@@ -28,7 +30,7 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.5.0/dust2sim_engine-1.5.0-cp312-cp312-win_amd64.whl#sha256=7a56c2c71fe6b484ccbed103274854c4eea74b7c1f726b00bc7415372f7a80c5"
+.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.5.1/dust2sim_engine-1.5.1-cp312-cp312-win_amd64.whl#sha256=0f53047dc142e0a6069bf1fb57a6961e565b0a925bd7a7c99a1cadf919153290"
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
 ```

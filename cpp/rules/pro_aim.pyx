@@ -1,7 +1,7 @@
-"""Per-shot hit probability fitted on CS2 professional Dust II shots (eight weapons).
+"""Per-shot hit probabilities fitted on professional CS2 matches.
 
-pro_aim_models.json holds one logistic model per weapon, fitted on 27 pro demos,
-checked on 16 held-out and 9 independent demos.
+The AK-47 and M4A4 models use 21 Major demos across seven maps, with seven
+validation and 14 held-out matches. Other weapons retain the 1.5.0 models.
 Features: distance (CS2 units), shooter and target speed, body exposure, the
 crosshair yaw error 31.25 ms before the shot, whether the shot continues a burst,
 and for some guns the error 203 ms before and whether the angle was held/tracked.
