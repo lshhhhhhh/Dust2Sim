@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from bodies import SCALE
 from locomotion import ACCELERATE, FRICTION, STOP_SPEED, STEP_MS, WALK_RATIO, Rail, edge
-from map_dust2 import ASSETS, EDGES, XYZ
+from cs2_map import ASSETS, EDGES, XYZ
 
 
 SPACING = 8

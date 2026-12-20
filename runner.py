@@ -9,12 +9,16 @@ _version = json.loads(Path(__file__).with_name("release.json").read_bytes())["ve
 try:
     import _dust2sim_physics as _engine
 except ImportError as error:
-    raise ImportError(f"Install the Dust2Sim {_version} engine wheel or build with "
+    raise ImportError(f"Install the CS2Sim {_version} engine wheel or build with "
                       f"'python -m pip install .' from this checkout. {error}") from error
 if getattr(_engine, "__version__", None) != _version:
-    raise ImportError(f"Expected Dust2Sim {_version}. Replace the engine at {_engine.__file__} "
+    raise ImportError(f"Expected CS2Sim {_version}. Replace the engine at {_engine.__file__} "
                       "with the matching wheel or rebuild in place.")
 
+from cs2_map import MAP
+# Old teams sometimes carry a stale map_dust2.py beside player.py. Bind our
+# compatibility module before read_player puts a team directory on sys.path.
+import map_dust2
 from seats import SeatGame, DEFAULT_CAPTAINS
 from loadout import new_half
 from upstream.core import run_match
@@ -36,7 +40,7 @@ def match(files, seed, accounts, strict, record, captains=DEFAULT_CAPTAINS, matc
     if strict:
         factory.TIME_LIMITS = SeatGame.TIME_LIMITS
         commands = [[sys.executable,"-B","-X","utf8",str(Path(__file__).with_name("dust2sim.py")),
-                     "worker",str(p.resolve())] for p in files]
+                     "worker","--map",MAP,str(p.resolve())] for p in files]
         result,replay = run_match(factory,commands,[p.name for p in files],seed,record)
         broken = [(i,b["dead"],b["faults"]) for i,b in enumerate(result["bots"]) if b["dead"] or b["faults"]]
         if broken:

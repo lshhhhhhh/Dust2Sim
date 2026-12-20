@@ -1,10 +1,11 @@
 {
-  "name": "Dust2Sim",
-  "version": "1.5.1",
-  "rules_revision": "1.5.1",
+  "name": "CS2Sim",
+  "version": "2.0.0",
+  "rules_revision": "2.0.0",
   "legacy_name": "Dust2Sim-v21-rc7-team-buy",
   "legacy_kit_sha256": "bfbb8bc7c8749a53680ce617cefd5fc180a84a3aedf5f504c124f8627aad5788",
   "tick_ms": 200,
   "map_build": 2000950,
-  "tested_recording_server": "2000952"
+  "tested_recording_server": "2000952",
+  "map": "de_dust2"
 }

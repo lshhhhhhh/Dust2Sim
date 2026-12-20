@@ -4,7 +4,7 @@ import cover
 from bodies import SCALE
 from game import ticks
 from loadout import WEAPONS, weapon_side
-from map_dust2 import STEP
+from cs2_map import STEP
 
 
 DRAW_TICKS = ticks(1)

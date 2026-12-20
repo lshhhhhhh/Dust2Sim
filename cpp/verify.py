@@ -16,7 +16,22 @@ def packed(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def replay_actions(folder):
+def header_for_digest(header, ignore_revision):
+    if ignore_revision and "rules_revision" in header:
+        return dict(header, rules_revision="<version>")
+    return header
+
+
+def observation_bytes(line, ignore_revision):
+    if ignore_revision and '"rules_revision"' in line:
+        obs = json.loads(line)
+        if "board" in obs:
+            obs["board"] = header_for_digest(obs["board"], True)
+            return packed(obs) + b"\n"
+    return line.encode("utf-8")
+
+
+def replay_actions(folder, ignore_revision):
     """Supply the same historical inputs to today's rules on each backend."""
     from loadout import new_half
     from seats import SeatGame
@@ -36,14 +51,14 @@ def replay_actions(folder):
             accounts = [new_half(info["starting_cash"]) for _ in range(2)]
         game = SeatGame(10, row["seed"], accounts=accounts, captains=tuple(row["captains"]),
                         match_info=info)
-        digest = hashlib.sha256(packed([game.header(), game.frame()]))
+        digest = hashlib.sha256(packed([header_for_digest(game.header(), ignore_revision), game.frame()]))
         for frame in row["frames"][1:]:
             if game.done:
                 break
             radio = {m["sender"]: m["text"] for m in frame["radio"]}
             orders = {}
             for i, action in enumerate(frame["seat_actions"]):
-                digest.update(game.encode(i).encode("utf-8"))
+                digest.update(observation_bytes(game.encode(i), ignore_revision))
                 orders[i] = {"action": action, "say": radio.get(i, "")}
             digest.update(packed(game.step(orders)))
         if game.done:
@@ -64,8 +79,8 @@ def run(args):
     import seats
     module = Path(seats.__file__).resolve()
     if base != ROOT:
-        if module != base / "seats.py":
-            raise RuntimeError(f"Expected the reference interpreter at {base}, loaded {module}")
+        if module.parent != base:
+            raise RuntimeError(f"Expected the reference referee at {base}, loaded {module}")
     elif not any(module.name.endswith(s) for s in importlib.machinery.EXTENSION_SUFFIXES):
         raise RuntimeError(f"Expected the C++ referee, loaded {module}")
 
@@ -74,17 +89,18 @@ def run(args):
     class Observed(SeatGame):
         def encode(self, seat):
             line = super().encode(seat)
-            obs.update(line.encode("utf-8"))
+            obs.update(observation_bytes(line, args.ignore_revision))
             return line
 
     for row in runner.regulation(args.lineup, args.seed, record=True, limit=args.rounds,
                                  play_round=partial(runner.match, game_type=Observed)):
         info, _, _, replay = row
+        replay["header"] = header_for_digest(replay["header"], args.ignore_revision)
         yield ["scrim", info["round"], len(replay["frames"]) - 1, True,
                obs.hexdigest(), hashlib.sha256(packed(row)).hexdigest()]
         obs = hashlib.sha256()
     if args.archive:
-        yield from replay_actions(args.archive)
+        yield from replay_actions(args.archive, args.ignore_revision)
 
 
 def main():
@@ -94,7 +110,9 @@ def main():
     parser.add_argument("--lineup", type=Path, nargs=10, default=[ROOT / "easy_bot.py"] * 10)
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--reference", type=Path, required=True,
-                        help="separate Python reference directory at 924d2fb with map data")
+                        help="separate checkout with map data and Python or in-place compiled referee")
+    parser.add_argument("--ignore-revision", action="store_true",
+                        help="ignore only rules_revision in header digests, preserving actual player input")
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
@@ -112,13 +130,15 @@ def main():
                                  "--worker", str(directory), *sys.argv[1:]],
                                 env=env, stdout=subprocess.PIPE, text=True)
 
-    if args.reference.resolve() == ROOT or not (args.reference / "seats.py").is_file():
-        parser.error("Pass a separate reference checkout with seats.py")
+    from importlib.machinery import EXTENSION_SUFFIXES
+    if args.reference.resolve() == ROOT or not any(
+            (args.reference / ("seats" + suffix)).is_file() for suffix in [".py", *EXTENSION_SUFFIXES]):
+        parser.error("Pass a separate reference checkout with seats.py or compiled seats")
     with worker(args.reference) as reference, worker(ROOT) as candidate:
         count = ticks = incomplete = 0
         for left, right in zip(reference.stdout, candidate.stdout, strict=True):
             if left != right:
-                raise SystemExit(f"Mismatch\nPython {left}C++ {right}")
+                raise SystemExit(f"Mismatch\nReference {left}Candidate {right}")
             kind, number, steps, done, *_ = json.loads(left)
             count += 1
             ticks += steps

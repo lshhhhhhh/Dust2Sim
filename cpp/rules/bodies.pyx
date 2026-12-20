@@ -1,13 +1,12 @@
-"""Standing player hulls in Dust II radar coordinates, rooted at the feet."""
+"""Standing player hulls in simulation coordinates, rooted at the feet."""
 cimport mechanics as mech
 from functools import lru_cache
 from itertools import combinations
 import math
 
-from map_dust2 import AIR_NEXT, EDGES, JUMP_ROUTES, JUMP_TAKEOFF, STEP, XYZ, routing
+from cs2_map import SCALE, AIR_NEXT, EDGES, JUMP_ROUTES, JUMP_TAKEOFF, STEP, XYZ, routing
 
 
-SCALE = 4.4
 WIDTH = 32 / SCALE
 HEIGHT = 72 / SCALE
 RADIUS = WIDTH / 2

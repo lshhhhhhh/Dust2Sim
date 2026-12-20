@@ -7,7 +7,7 @@ import struct
 from functools import lru_cache
 
 from bodies import SCALE
-from map_dust2 import ASSETS
+from cs2_map import ASSETS
 
 TILE = 8
 EDGE_TILE = 2

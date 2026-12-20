@@ -1,4 +1,4 @@
-"""Dust II standing-player C4 health loss, sampled on the referee's movement grid."""
+"""Map-specific standing-player C4 health loss, sampled on the referee's movement grid."""
 cimport mechanics as mech
 from collections import defaultdict
 from functools import lru_cache
@@ -6,7 +6,7 @@ import gzip
 import math
 
 import cover
-from map_dust2 import ASSETS, XYZ
+from cs2_map import ASSETS, XYZ
 
 
 @lru_cache(maxsize=1)

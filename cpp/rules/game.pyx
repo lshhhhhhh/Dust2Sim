@@ -1,9 +1,9 @@
-"""A radar-view 5v5 game on CS2 Dust II for meow-ai-arena's two-team interface."""
+"""A radar-view 5v5 game on a CS2Sim map for meow-ai-arena's two-team interface."""
 cimport mechanics as mech
 import json
 import math
 import random
-from map_dust2 import (EDGES, ENTRANCES, NAV, SITES, SPAWNS, XY, advance, navigation_path,
+from cs2_map import (MAP_NAME, EDGES, ENTRANCES, NAV, SITES, SPAWNS, XY, advance, navigation_path,
                        smoke_blocks, static_visible)
 
 
@@ -57,7 +57,8 @@ class Game:
                                        progress=0))
 
     def header(self):
-        return dict(map="de_dust2", build=NAV["version"], tick_ms=TICK_MS,
+        return dict(map=MAP_NAME, build=NAV["version"], tick_ms=TICK_MS,
+                    **({"radar": NAV["radar"], "transform": NAV["transform"]} if "radar" in NAV else {}),
                     sites={k: XY[n] for k,n in SITES.items()}, site_nodes=SITES,
                     entrances=ENTRANCES, navigation=navigation_path())
 

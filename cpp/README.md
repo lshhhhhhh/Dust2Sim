@@ -1,4 +1,4 @@
-# Dust2Sim 裁判的构建与验证
+# CS2Sim 裁判的构建与验证
 
 从 1.2.0 开始，比赛只有一套裁判实现。使用 Windows x64 和 CPython 3.12 时，可按[安装说明](../README.md#跑第一局)直接安装预编译 wheel。wheel 包含裁判扩展，运行时请保留同版本仓库中的入口、数据表和 Python 模块，在仓库根目录运行。地图按[地图说明](../docs/map-data.md)另行安装。
 
@@ -34,6 +34,12 @@ $python = '.\.venv\Scripts\python.exe'
 原地编译的模块会优先于虚拟环境的 wheel 加载。检查实际路径可用 `python -c "import seats; print(seats.__file__)"`。切换版本前请使用干净的源码目录。打包命令为 `python -m pip wheel --no-deps . -w dist`。
 
 ## 行为对照
+
+验证 2.0 迁移时，在独立的 v1.5.1 源码目录原地编译旧裁判，准备相同的地图数据，然后从 2.0 目录运行以下命令。`--ignore-revision` 只在计算摘要时忽略观察和回放头中的 `rules_revision`。选手拿到的仍是实际版本号。默认比较所有字段。
+
+```powershell
+& $python -B cpp/verify.py --reference ../Dust2Sim-1.5.1 --ignore-revision --seed 100 --rounds 24
+```
 
 提交 [924d2fb](https://github.com/lshhhhhhh/Dust2Sim/commit/924d2fb3ba2a936af801dd0fe95c36448cdd64be) 保留了应用 Xbox 和闪光修复后的 Python 实现，供 1.2.0 验证。将该提交的源码解压到单独目录，在其中准备相同的地图数据，并将路径传给 `--reference`。
 

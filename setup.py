@@ -1,4 +1,4 @@
-"""Build the Dust2Sim referee as CPython extension modules with a C++17 backend."""
+"""Build the CS2Sim referee as CPython extension modules with a C++17 backend."""
 import json
 import os
 from pathlib import Path

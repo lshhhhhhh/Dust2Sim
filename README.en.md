@@ -1,10 +1,12 @@
-# Dust2Sim
+# CS2Sim
 
 [简体中文](README.md) | **English**
 
-Dust2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Python, pit two teams against each other on Dust II, and save the shots, grenades, economy and team radio to a JSON replay. You can then pick a round and record it as a SourceTV demo (`.dem`) to watch in Counter-Strike 2.
+CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Python, pit two teams against each other on Dust II, and save the shots, grenades, economy and team radio to a JSON replay. You can then pick a round and record it as a SourceTV demo (`.dem`) to watch in Counter-Strike 2.
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
+
+**2.0.0** separates the simulation rules from map data. This distribution includes Dust II. Existing scripts can still use `map_dust2`, `dust2sim.py` and `dust_league.py`. New scripts can import `cs2_map`. Node IDs, economy, shooting and radio rules are unchanged. [Map adapter and compatibility notes](docs/map-packs.md)
 
 **1.5.1** recalibrates per-shot hit probabilities for the AK-47 and M4A4 using [matches across seven maps](docs/rifle-sources.json) from the 2026 Cologne Major. Acquisition timing, damage, fire rates, other weapons and the player API are unchanged. Use the original referee version to reproduce an earlier match.
 
@@ -18,7 +20,7 @@ Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams
 
 **1.1.7** connects Mid Doors and A Short via Xbox in both directions. Use `map_dust2.XBOX` to stop on top of the box. Blind shots at a heard defuse position are capped at 1% per bullet when smoke blocks sight. New DEM recordings also improve small camera turns and flashbang visibility.
 
-**1.1.6** adds [standard Dust II lineups](cpp/rules/utility_lineups.pyx). Look up the available setups in `me.lineups` and use the same throw actions as before. See the [seat example](docs/protocol.md#116-标准投掷).
+**1.1.6** adds [standard Dust II lineups](dust2_pack.py). Look up the available setups in `me.lineups` and use the same throw actions as before. See the [seat example](docs/protocol.md#116-标准投掷).
 
 **1.1.5** updates target acquisition, tracking and equipment recovery in the simulator. Switching targets starts a new acquisition timer while equipment state continues to recover. Existing scripts and maps still work. The same scripts and seed can produce different scores under different rules.
 
@@ -26,13 +28,13 @@ This release includes the visibility, smoke and single-player defuse changes fro
 
 ## Run your first round
 
-Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. The commands below install the prebuilt engine for Windows x64. Recording a DEM also requires a local CS2 server.
+Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. Put the matching Windows x64 wheel in the project root before running these commands. Recording a DEM also requires a local CS2 server.
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.5.1/dust2sim_engine-1.5.1-cp312-cp312-win_amd64.whl#sha256=0f53047dc142e0a6069bf1fb57a6961e565b0a925bd7a7c99a1cadf919153290"
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.0-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
-.venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
+.venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```
 
 To build locally, replace the install command with `python -m pip install .` using your virtual environment and a C++17 compiler. Keep the installed engine and source versions in sync. [Build and verification guide in Chinese](cpp/README.md)

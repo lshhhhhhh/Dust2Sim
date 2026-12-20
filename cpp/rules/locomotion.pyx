@@ -1,21 +1,20 @@
-"""Ground motion on Dust II navigation edges. Velocities use CS2 units/second."""
+"""Ground motion on navigation edges. Velocities use CS2 units/second."""
 cimport mechanics as mech
 import math
 import _dust2sim_physics as physics
-from map_dust2 import TRACKS
+from cs2_map import STEP_MS, TRACKS
 from functools import lru_cache
 from typing import NamedTuple
 
 from bodies import HEIGHT, WIDTH, SCALE, paths_clash
 from loadout import WEAPONS, weapon_side
-from map_dust2 import AIR_NEXT, EDGES, JUMP_STEPS, JUMP_TAKEOFF, XYZ, routing
+from cs2_map import AIR_NEXT, EDGES, JUMP_STEPS, JUMP_TAKEOFF, XYZ, routing
 
 
 RUN_SPEED = {"pistol": (240,240), "smg": (240,240), "rifle": (215,225), "awp": (200,200),
              "deagle": (230,230)}
 KNIFE_SPEED = 250
 WALK_RATIO = .52
-STEP_MS = 25
 ACCELERATE = 5.5
 FRICTION = 5.2
 STOP_SPEED = 80.0
@@ -227,7 +226,7 @@ def local_detour(state, position, goal, obstacles):
 
 def passing_space(state, position, other, obstacles):
     """Look through short nav edges for room to yield to another moving teammate."""
-    # In Dust II two neighboring navigation IDs can be less than one CS unit apart.
+    # Two neighboring navigation IDs can be less than one CS unit apart.
     # Bound the search in world distance; a single-edge search depends on map tessellation.
     minimum=math.dist(position,other)+WIDTH*.5
     limit=WIDTH*3

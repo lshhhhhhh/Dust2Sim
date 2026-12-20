@@ -6,7 +6,9 @@ import lateral
 import ramp_ground
 from bodies import SCALE
 from locomotion import ACCELERATE, FRICTION, STOP_SPEED, STEP_MS, Rail
-from map_dust2 import EDGES, JUMP_STEPS, XYZ
+from cs2_map import PACK, EDGES, JUMP_STEPS, XYZ
+
+RECOVER_SEAMS = PACK.recover_seams
 
 DT = STEP_MS/1000
 
@@ -74,6 +76,13 @@ def steer(start,old,new,request,goal,previous,maximum,cap,surface):
     can_walk = supported if surface else flat_supported
     if (new.a,new.b) in JUMP_STEPS or (not surface and not can_walk(base,nominal)):
         waypoint = base
+    # Very small residuals after contact can straddle a tile seam forever.
+    # Rejoin the existing swept rail within the next step, still subject to
+    # the regular player collision checks in resolve().
+    if (RECOVER_SEAMS and goal is not None and isinstance(old,Rail)
+            and math.dist(start[:2],base[:2])*SCALE < .01
+            and abs(start[2]-base[2])*SCALE < 1.5 and can_walk(start,base)):
+        return tuple(base), (0.,0.)
     wish = tuple(waypoint[k]-start[k] for k in (0,1))
     distance = math.hypot(*wish)
     speed = math.hypot(*previous)
@@ -110,7 +119,14 @@ def steer(start,old,new,request,goal,previous,maximum,cap,surface):
     if surface:
         end = ramp_ground.trace(start,end,project=True)
         if end is not None:
-            return end,(vx,vy)
+            # A slide can follow valid ground alongside a stair
+            # whose NAV line crosses a gap in the sampled floor. Keep the
+            # last reachable projection until we are back on the swept line.
+            # This can happen partway along an edge as well as at a corner.
+            if not (RECOVER_SEAMS and goal is not None and isinstance(old,Rail)
+                    and isinstance(new,Rail) and not supported(end,project(old,new,end).point())
+                    and supported(start,base)):
+                return end,(vx,vy)
     elif flat_supported(start,end) and flat_supported(end,project(old,new,end).point()):
         return (end[0],end[1],flat_floor(end)),(vx,vy)
     # At the edge of a measured patch, follow the verified way back to the guide.
@@ -121,6 +137,24 @@ def steer(start,old,new,request,goal,previous,maximum,cap,surface):
         foot = ramp_ground.trace(start,end,project=True) if surface else end
         if foot is not None:
             return foot,tuple((foot[k]-start[k])*SCALE/DT for k in (0,1))
+    # Some floor tiles end just inside a valid, swept NAV chord.
+    # A contact can leave the nearest projection over a gap in the tile grid.
+    # Backtrack to a supported point on that same edge, inside the speed budget.
+    if RECOVER_SEAMS and goal is not None and isinstance(old,Rail) and old.a!=old.b:
+        length = math.dist(XYZ[old.a], XYZ[old.b])*SCALE
+        budget = max(math.hypot(*delta), .5*ACCELERATE*maximum*DT**2/SCALE)
+        for units in (0.5, 1, 2, 4, 8, 16, 32, 48, 60):
+            for sign in (-1,1):
+                f = max(0.,min(1.,old.fraction + sign*units/max(.001,length)))
+                dest = old._replace(fraction=f).point()
+                distance = math.dist(start,dest)
+                if distance<1e-7 or not can_walk(start,dest):
+                    continue
+                part = min(1.,budget/distance)
+                q = tuple(x+(y-x)*part for x,y in zip(start,dest))
+                foot = ramp_ground.trace(start,q,project=True) if surface else q
+                if foot is not None and can_walk(start,foot):
+                    return foot,tuple((foot[k]-start[k])*SCALE/DT for k in (0,1))
     return start,(0.,0.)
 
 
@@ -136,6 +170,14 @@ def resolve(game,states,plans,starts,ends,alive,moves,maximum):
             # describes a route; keep its flat-ground yielding envelope there.
             modes[i] = (i in continuing or isinstance(states[i],lateral.Offset) or isinstance(plans[i],lateral.Offset)
                         or ramp_ground.inclined(starts[i]) or ramp_ground.inclined(guide_ends[i]))
+            # At a floor seam a teammate can push the feet off
+            # the flat grid onto a valid, nearly level ramp. Rejoin via the
+            # same swept surface checks as a slope, never by snapping.
+            if RECOVER_SEAMS and not modes[i] and i in moves and isinstance(states[i], Rail):
+                base = states[i].point()
+                if (math.dist(starts[i], base) > 1e-7 and not flat_supported(starts[i], base)
+                        and supported(starts[i], base)):
+                    modes[i] = True
         return modes[i]
     for i in alive:
         if i in game.contact_chords:
@@ -160,6 +202,9 @@ def resolve(game,states,plans,starts,ends,alive,moves,maximum):
             cap = maximum[i]*(lateral.WALK_RATIO if i in game.walking else 1.)
             ends[i],free[i] = steer(starts[i],states[i],plans[i],game.relative_moves.get(i),
                                     moves.get(i),game.slide_velocity.get(i,(0.,0.)),maximum[i],cap,surface(i))
+            if (RECOVER_SEAMS and i in moves and ends[i] == starts[i]
+                    and guide_ends[i] != states[i].point() and moves[i] != states[i].node):
+                game.blocked.add(i)
         if i in free and i not in game.edge_markers and ends[i]!=starts[i] and game.exits_smoke(starts[i],ends[i]):
             n=states[i].node
             game.next_markers[i]=min((n,*EDGES[n]),key=lambda j:math.dist(XYZ[j],ends[i]))

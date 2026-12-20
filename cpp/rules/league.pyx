@@ -7,7 +7,8 @@ import c4_blast
 import weapon_loot
 from team_buy import BUY_TICKS, TRANSFERABLE, shop_tick
 import lateral
-from map_dust2 import EDGES, WALK_GOAL
+from cs2_map import EDGES, WALK_GOAL, SCALE
+from _dust2sim_physics import __version__ as RULES_REVISION
 import random
 from collections import Counter, defaultdict
 from functools import lru_cache
@@ -18,7 +19,7 @@ from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, 
                   KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
 from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRICES, WEAPONS, magazine, HIT_LOCATIONS, bullet_damage, issue_ammo,
                      new_half, purchase, wallet, weapon_side)
-from map_dust2 import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
+from cs2_map import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
                        exposure_percent, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
 from utility_lineups import LINEUPS, find_lineup, lineup_table
 
@@ -35,14 +36,14 @@ FLASH_FADE_SECONDS = 3.25
 FLASH_ANGLE_BANDS = ((53, 1.), (72, .7), (101, .4), (180, .2))
 FLASH_FULL_SECONDS = FLASH_BASE_SECONDS - FLASH_FADE_SECONDS   # nearest possible full white
 FLASH_EFFECT_SECONDS = FLASH_BASE_SECONDS
-FLASH_RANGE = 1100 / 4.4          # standing full throw bursts in the air at about 1,100 units
-EFFECT_RADIUS = FLASH_BASE_SECONDS / FLASH_SECONDS_PER_UNIT / 4.4
+FLASH_RANGE = 1100 / SCALE          # standing full throw bursts in the air at about 1,100 units
+EFFECT_RADIUS = FLASH_BASE_SECONDS / FLASH_SECONDS_PER_UNIT / SCALE
 
 
 def flash_seconds(distance, angle):
     """Effect length for a burst at a radar distance seen at an angle in degrees."""
     strength = next(k for limit, k in FLASH_ANGLE_BANDS if angle <= limit)
-    return mech.flash(distance, strength, FLASH_BASE_SECONDS, FLASH_SECONDS_PER_UNIT, 4.4)
+    return mech.flash(distance, strength, FLASH_BASE_SECONDS, FLASH_SECONDS_PER_UNIT, SCALE)
 TURN_SPEED = 60
 # Match the 16:9 observer projection (focal length = 2/3 of screen height).
 HALF_FOV = math.degrees(math.atan(4 / 3))
@@ -59,14 +60,14 @@ REACH_BY_KIND = {"flash": FLASH_RANGE, "he": AREA_RANGE, "fire": AREA_RANGE, "sm
 # Health loss of an unarmored enemy by distance from the burst to the body centre, CS2 units.
 DEFUSED = "守方解除装置"
 HE_CURVE = ((0,98),(16,96),(48,89),(80,76),(120,57),(160,37),(200,19),(250,8),(300,3),(340,1),(350,0))
-HE_RADIUS = 350 / 4.4
+HE_RADIUS = 350 / SCALE
 HE_ARMOR_SHARE = .4      # part of HE damage an armored body takes on armor
-BODY_CENTRE = 36 / 4.4
+BODY_CENTRE = 36 / SCALE
 
 
 def he_damage(distance):
     """Unarmored HE health loss at a distance in radar units."""
-    d = distance * 4.4
+    d = distance * SCALE
     for (a,va),(b,vb) in zip(HE_CURVE,HE_CURVE[1:]):
         if d <= b:
             return round(mech.between(d,a,va,b,vb))
@@ -83,8 +84,8 @@ THROW_TO_GUN = 6
 FIRE_TICKS = ticks(7.03)
 CT_FIRE_TICKS = ticks(5.5)
 WALK_SPEED = WALK_RATIO
-# Dust II overview scale is 4.4 game units per radar pixel.
-FOOTSTEP_RADIUS = 800 / 4.4
+# Convert CS units to the shared simulation grid.
+FOOTSTEP_RADIUS = 800 / SCALE
 DEFUSE_SOUND_TICKS = ticks(1)
 # Gameplay ceiling per blind bullet, not a coefficient fitted to visible duels.
 SMOKE_SOUND_HIT_CAP = 0.01
@@ -285,7 +286,7 @@ class LeagueGame(GroundGame, Game):
         self.init_ground()
 
     def header(self):
-        return dict(super().header(), rules="league", rules_version=21, rules_revision="1.5.1", prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+        return dict(super().header(), rules="league", rules_version=21, rules_revision=RULES_REVISION, prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     pickup=dict(reach=STEP,auto_empty_primary=True,action="pickup",draw_ticks=weapon_loot.DRAW_TICKS),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
@@ -1069,7 +1070,7 @@ class LeagueGame(GroundGame, Game):
         self.shot_hitgroups[-1]=group
         for depth,body in enumerate(line):
             victim=body["id"]
-            distance=math.dist(self.coords[uid],self.coords[victim])*4.4
+            distance=math.dist(self.coords[uid],self.coords[victim])*SCALE
             health,armor_loss=bullet_damage(gun,weapon_side(u),group,distance,body["armor"],body.get("helmet",False))
             scale=weapon.retained_damage**depth
             if uid != victim and self.units[victim]["side"] == u["side"]:

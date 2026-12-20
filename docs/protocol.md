@@ -1,4 +1,6 @@
-# Dust2Sim 1.5.1 · 脚本接口与回放速查
+# CS2Sim 2.0.0 · 脚本接口与回放速查
+
+首拍 `board.map` 给出地图名，`board.build` 给出地图数据版本。`board.rules_revision` 标记裁判版本。节点编号只在对应的地图和数据版本内有意义。旧脚本可继续导入 `map_dust2`，新脚本可导入 `cs2_map`。[地图接口](map-packs.md)
 
 ## 每拍怎样收发
 

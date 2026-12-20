@@ -14,7 +14,7 @@ Hearing-only estimates retain their conservative cap.
 from collections import deque
 import json
 import math
-from map_dust2 import ASSETS
+from cs2_map import ASSETS
 
 import cover
 import shot_profile
@@ -24,7 +24,7 @@ import tracking_state
 import item_state
 from game import distance2
 from loadout import WEAPONS, weapon_side
-from map_dust2 import XY, exposure_percent
+from cs2_map import XY, exposure_percent
 
 FEATURES = ("intercept", "distance", "shooter_speed", "target_speed", "cover",
             "recent_yaw", "followup", "early_yaw", "held", "tracked")

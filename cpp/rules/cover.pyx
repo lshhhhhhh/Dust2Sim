@@ -7,7 +7,7 @@ from bisect import bisect_left
 from functools import lru_cache
 from typing import NamedTuple
 
-from map_dust2 import SMOKE_RADIUS, ASSETS, MAP_NAME, XYZ
+from cs2_map import PACK, SCALE, SMOKE_RADIUS, ASSETS, MAP_NAME, XYZ, world
 
 try:
     from _awpy import VisibilityChecker
@@ -15,14 +15,9 @@ except ModuleNotFoundError:
     from awpy._awpy import VisibilityChecker
 
 
-SCALE = 4.4
 EYE = 60 / SCALE
 MESH = VisibilityChecker(ASSETS / (MAP_NAME + ".mesh"))
 SAMPLES = ((0, 60), (-12, 45), (12, 45), (0, 27))
-
-
-def world(p):
-    return (-2476 + SCALE*p[0], 3239 - SCALE*p[1], SCALE*p[2])
 
 
 def eye(p):
@@ -94,7 +89,7 @@ def _volume_index():
     with _PACK.open("rb") as source:
         header = json.loads(source.readline())
         offset = source.tell()
-    if (header["format"] != 1 or header["map"] != MAP_NAME or header["build"] != "2000952"
+    if (header["format"] != 1 or header["map"] != MAP_NAME or header["build"] != PACK.hull_build
             or tuple(header["ages"]) != _SAMPLE_AGES):
         raise ValueError(f"Incompatible smoke volume table: {_PACK}")
     index = {}
@@ -161,9 +156,9 @@ cdef class BakedSmoke:
         return Smoke(self.origin,self.radius).eye_radius(floor_z)
 
     def contains(self, feet):
-        cdef double x=(feet[0]-self.origin[0])*4.4
-        cdef double y=(self.origin[1]-feet[1])*4.4
-        cdef double z=(feet[2]-self.origin[2])*4.4+53.
+        cdef double x=(feet[0]-self.origin[0])*SCALE
+        cdef double y=(self.origin[1]-feet[1])*SCALE
+        cdef double z=(feet[2]-self.origin[2])*SCALE+53.
         cdef double d=smoke_density(self.low,x,y,z)
         if self.mix:
             d += self.mix*(smoke_density(self.high,x,y,z)-d)
@@ -171,12 +166,12 @@ cdef class BakedSmoke:
         return d >= 5.*math.sqrt(self.threshold / 220.)
 
     def opacity(self, start, end):
-        cdef double x=(start[0]-self.origin[0])*4.4
-        cdef double y=(self.origin[1]-start[1])*4.4
-        cdef double z=(start[2]-self.origin[2])*4.4-7.
-        cdef double dx=(end[0]-start[0])*4.4
-        cdef double dy=(start[1]-end[1])*4.4
-        cdef double dz=(end[2]-start[2])*4.4
+        cdef double x=(start[0]-self.origin[0])*SCALE
+        cdef double y=(self.origin[1]-start[1])*SCALE
+        cdef double z=(start[2]-self.origin[2])*SCALE-7.
+        cdef double dx=(end[0]-start[0])*SCALE
+        cdef double dy=(start[1]-end[1])*SCALE
+        cdef double dz=(end[2]-start[2])*SCALE
         cdef double total=smoke_depth(self.low,x,y,z,dx,dy,dz)
         if self.mix:
             total += self.mix*(smoke_depth(self.high,x,y,z,dx,dy,dz)-total)

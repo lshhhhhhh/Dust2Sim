@@ -6,7 +6,7 @@ import weapon_loot
 from team_buy import BUY_TICKS, teammate_stock
 from league import LeagueGame, throw_status
 from loadout import WEAPONS
-from map_dust2 import XY
+from cs2_map import XY
 from utility_lineups import lineups_from
 
 

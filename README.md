@@ -1,10 +1,12 @@
-# Dust2Sim
+# CS2Sim
 
 **简体中文** | [English](README.en.md)
 
-Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写一名选手，让两支队伍在 Dust II 上交手，把逐发命中、投掷物、经济和队内通信保存为 JSON，再把其中一局录成能在 CS2 里观看的 SourceTV 录像（`.dem`）。
+CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写一名选手，让两支队伍在 Dust II 上交手，把逐发命中、投掷物、经济和队内通信保存为 JSON，再把其中一局录成能在 CS2 里观看的 SourceTV 录像（`.dem`）。
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
+
+**2.0.0** 将地图数据和裁判规则分开。本版提供 Dust II。已有脚本仍可用 `map_dust2`、`dust2sim.py` 和 `dust_league.py`。新脚本可以从 `cs2_map` 读取当前地图。默认地图、节点编号、经济、射击和无线电规则沿用上一版。[地图接口与迁移说明](docs/map-packs.md)
 
 **1.5.1** 使用科隆 Major 2026 的[跨地图比赛样本](docs/rifle-sources.json)重新拟合了 AK-47 和 M4A4 的逐发命中率。定位时间、伤害、射速、其他武器和脚本接口保持不变。需要复现旧赛果时，请使用回放对应的裁判版本。
 
@@ -18,7 +20,7 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 **1.1.7** 中门和 A 小可经 [Xbox](docs/protocol.md#中门经-xbox-上-a-小) 双向通行，用 `map_dust2.XBOX` 可以停在箱顶。守包人听见拆包声时，如果烟雾挡住视线，盲射的单发命中率最高为 1%。新录制的 DEM 还改进了小角度转头和闪光弹的显示。
 
-**1.1.6** 在[标准投掷表](cpp/rules/utility_lineups.pyx)中列出沙二的常用投掷区域。选手可从 `me.lineups` 查询当前站位，按[脚本示例](docs/protocol.md#116-标准投掷)返回原来的投掷指令。
+**1.1.6** 在[标准投掷表](dust2_pack.py)中列出沙二的常用投掷区域。选手可从 `me.lineups` 查询当前站位，按[脚本示例](docs/protocol.md#116-标准投掷)返回原来的投掷指令。
 
 **1.1.5** 更新了模拟器的目标定位、连续跟踪和装备恢复。换目标时重新计算定位时间，上一段动作留下的装备状态随时间恢复。脚本接口和地图不变，同一脚本和种子在新旧规则下可能打出不同的比分。
 
@@ -26,13 +28,13 @@ Dust2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写
 
 ## 跑第一局
 
-从 [Dust2Sim 仓库](https://github.com/lshhhhhhh/Dust2Sim) 下载源码并解压，或克隆本仓库。需要复现指定比赛时，请按回放里的 `rules_revision` 选择[相应版本](docs/versions.md)。以下步骤适用于 Windows x64 和 CPython 3.12。请在项目根目录打开 PowerShell，安装预编译裁判。录制 DEM 时才需要 CS2 专服。
+从 [Dust2Sim 仓库](https://github.com/lshhhhhhh/Dust2Sim) 下载源码并解压，或克隆本仓库。需要复现指定比赛时，请按回放里的 `rules_revision` 选择[相应版本](docs/versions.md)。以下步骤适用于 Windows x64 和 CPython 3.12。把同版本的 Windows wheel 放在项目根目录，打开 PowerShell 运行以下命令。录制 DEM 时才需要 CS2 专服。
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.5.1/dust2sim_engine-1.5.1-cp312-cp312-win_amd64.whl#sha256=0f53047dc142e0a6069bf1fb57a6961e565b0a925bd7a7c99a1cadf919153290"
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.0-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
-.venv\Scripts\python dust2sim.py scrim --seed 100 --rounds 1 --replay out/match.json
+.venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```
 
 若需自行编译，请准备 C++17 编译器，并用虚拟环境中的 Python 执行 `python -m pip install .`，替换第二条命令。更换源码版本时请同步更换裁判扩展。[编译步骤和验证方法](cpp/README.md)
