@@ -38,6 +38,8 @@ class MapPack(NamedTuple):
     install_hint: str = "See docs/map-data.md."
     demo: tuple[str, str] = ("easy_bot.py", "easy_bot.py")
     recover_seams: bool = False
+    # Routes that can only be climbed single file, in order of ascent.
+    narrow_climbs: tuple[tuple[int, ...], ...] = ()
 
     @property
     def name(self):

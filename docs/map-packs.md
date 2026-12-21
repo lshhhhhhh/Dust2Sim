@@ -27,7 +27,7 @@ from runner import regulation
 print(arena.MAP_NAME, arena.SITES, arena.ENTRANCES)
 ```
 
-`map_dust2` 与 `cs2_map` 共用导航节点、可见性表和寻路缓存。旧脚本可以继续使用 `XBOX`、`B_WINDOW` 和 `MID_DOORS`。跨图脚本应从首拍 `board` 或 `arena.ENTRANCES` 读取当前地图的点位。写死的沙二节点编号只适用于沙二。
+`map_dust2` 与 `cs2_map` 共用导航节点、可见性表和寻路缓存。地图包可以在 `narrow_climbs` 中按起跳顺序声明一次只适合一人通过的连续跳点。寻路在该通道的最后一跳计入整组跳跃的排队余量，不改变物理轨迹。旧脚本可以继续使用 `XBOX`、`B_WINDOW` 和 `MID_DOORS`。跨图脚本应从首拍 `board` 或 `arena.ENTRANCES` 读取当前地图的点位。写死的沙二节点编号只适用于沙二。
 
 切换地图请启动新进程。C++ 扩展在导入时保存图、碰撞和烟雾数据的引用。切图时另起进程可以避免一局读取另一张图的缓存。多张地图可以并行运行。
 

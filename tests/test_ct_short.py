@@ -6,7 +6,7 @@ import sys
 import unittest
 
 from locomotion import Rail, clear_jump
-from map_dust2 import ENTRANCES, NAV, SPAWNS, XYZ
+from map_dust2 import ENTRANCES, NAV, SITES, SPAWNS, XYZ, directions
 from seats import SeatGame
 from team_buy import BUY_TICKS
 import window_route as route
@@ -59,6 +59,26 @@ class CTShortTests(unittest.TestCase):
                         self.assertAlmostEqual(actual, expected, delta=.01)
                 for before, after in zip(jumps, jumps[1:]):
                     self.assertGreaterEqual(after[0] - before[4], 9)
+
+    def test_ramp_and_short_remain_distinct_choices(self):
+        def path(start, goal):
+            forward = directions(goal)
+            nodes = [start]
+            while nodes[-1] != goal:
+                node = forward[nodes[-1]]
+                self.assertNotIn(node, nodes)
+                nodes.append(node)
+            return nodes
+        for start in SPAWNS[1]:
+            direct = path(start, SITES["A"])
+            self.assertNotIn(route.CT_SHORT[-1], direct)
+            self.assertGreater(max(XYZ[n][0] for n in direct), 870)  # A ramp
+            for goal in (1587, ENTRANCES["short"]):
+                trail = path(start, goal)
+                self.assertEqual(tuple(n for n in trail if n in route.CT_SHORT), route.CT_SHORT)
+        # Once committed, finish the climb rather than backtracking.
+        for start in route.CT_SHORT[1:-1]:
+            self.assertIn(route.CT_SHORT[-1], path(start, SITES["A"]))
 
     def test_team_reaches_ledge_without_stalling_on_ramp(self):
         # The three-runner case used to wedge the rear pair on the ramp.

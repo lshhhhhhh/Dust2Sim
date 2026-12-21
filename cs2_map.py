@@ -42,12 +42,21 @@ JUMP_STEPS = {edge for route in JUMP_ROUTES for edge in zip(route,route[1:])}
 # their own 25 ms trajectories, including ledge steps and drops.
 JUMP_TAKEOFF.update({edge:edge for edge in TRACKS})
 JUMP_STEPS.update(TRACKS)
+# A group can spend a full climb waiting in line. Reserve one traversal
+# when choosing a route through the bottleneck. Charge its exit only once,
+# even if different approaches reach the same stack of crates. This never
+# adds a delay to the movement samples or changes the replay timeline.
+_climb_reserve = {
+    chain[-2:]: sum(len(TRACKS[a, b]) - 1 for a, b in zip(chain, chain[1:]))
+    for chain in PACK.narrow_climbs
+}
 REVERSE = [[] for _ in XYZ]
 for src, links in enumerate(EDGES):
     for dst in links:
         cost = STEP if (src,dst) in JUMP_STEPS else math.dist(XYZ[src], XYZ[dst])
         if (src,dst) in TRACKS:
-            seconds = (len(TRACKS[src,dst])-1)*STEP_MS/1000
+            steps = len(TRACKS[src,dst]) - 1 + _climb_reserve.get((src, dst), 0)
+            seconds = steps * STEP_MS / 1000
             cost = 200*seconds/SCALE  # equivalent radar distance at nominal run speed
         REVERSE[dst].append((src, cost))
 VIS = gzip.decompress((ASSETS / "visibility.bin.gz").read_bytes())

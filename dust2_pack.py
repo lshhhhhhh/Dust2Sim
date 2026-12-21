@@ -67,5 +67,6 @@ def lineups(ground, _zone, _patch, Lineup, ticks, places):
 PACK = MapPack(
     key="dust2", build=2000950, hull_build="2000952", origin=(-2476, 3239),
     load_graph=load_graph, export_graph=export_graph, locations=locations, lineups=lineups,
+    narrow_climbs=(window_route.CT_SHORT,),
     install_hint="Run python tools/import_map.py --download or see docs/map-data.md.",
 )
