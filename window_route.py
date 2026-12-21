@@ -1,4 +1,4 @@
-"""Dust II window and Xbox links on CS2 build 2000952.
+"""Dust II B window, Xbox and CT spawn climb on CS2 build 2000952.
 
 The original ground scan dropped islands not reachable by walking alone.
 Keep its node numbers and the hashes used by the floor and lateral tables.
@@ -12,7 +12,8 @@ from tempfile import NamedTemporaryFile
 
 BASE_SHA256 = "c6378056ecf13d76c6d1b0437897945d0e66e4b1e7f86e6c463d281b0b4b5f35"
 WINDOW_GRAPH_FILE = "navigation-1.1.1.json"
-GRAPH_FILE = "navigation-1.1.7.json"
+XBOX_GRAPH_FILE = "navigation-1.1.7.json"
+GRAPH_FILE = "navigation-2.0.2.json"
 STEP_MS = 25
 # Feet in world coordinates. Each straight sweep between adjacent 25 ms
 # samples, including both sides of a step, was checked with TracePlayer.
@@ -37,18 +38,28 @@ FEET = {
     6749: (-240.0, 1440.016, 32.156),
     7000: (-160.016, 1440.016, -0.126),
     7177: (-439.988, 1440.016, -126.338),
+    # Existing walkable nodes from CT spawn up the crates to A Short.
+    4261: (656.008, 2253.752, -78.053),
+    4263: (704.012, 2293.484, -26.844),
+    4461: (635.02, 2341.488, 29.156),
+    9236: (599.996, 2360.012, 67.156),
+    9286: (599.996, 2400.008, 127.156),
 }
-NEW_NODES = frozenset(FEET) - {9905, 5033, 2044, 6927, 7000, 7177}
+CT_SHORT = (4261, 4263, 4461, 9236, 9286)
+CT_LINKS = frozenset(zip(CT_SHORT, CT_SHORT[1:]))
+NEW_NODES = frozenset(FEET).difference(CT_SHORT) - {9905, 5033, 2044, 6927, 7000, 7177}
 XBOX_NODES = frozenset({3122, 7112, 7113, 6749})
 WALK = ((9985, 9984), (9984, 10021), (2022, 9979), (7112, 7113))
 # (intervals, intervals before moving horizontally)
 JUMPS = {(9905, 9985): (22, 2), (2044, 5170): (21, 4), (5170, 5165): (21, 4),
          (6927, 3122): (22, 0), (3122, 7112): (23, 8), (7113, 6749): (20, 3),
-         (7000, 6749): (27, 0)}
-DUCK_JUMPS = {(6927, 3122), (7113, 6749)}
+         (7000, 6749): (27, 0), (4261, 4263): (23, 5), (4263, 4461): (21, 2),
+         (4461, 9236): (24, 10), (9236, 9286): (20, 8)}
+DUCK_JUMPS = {(6927, 3122), (7113, 6749),
+              (4261, 4263), (4263, 4461), (9236, 9286)}
 # Finish the landing before a second launch. Count the pause in path costs,
 # but end the native jump command at ground contact.
-SETTLE = {(6927, 3122): 6, (3122, 7112): 6}
+SETTLE = {(6927, 3122): 6, (3122, 7112): 6, (4261, 4263): 6, (4263, 4461): 6, (4461, 9236): 6}
 # (intervals on top of the ledge, intervals falling)
 DROPS = {(5163, 5033): (16, 21), (9985, 9905): (13, 13), (6749, 7000): (7, 12),
          (6749, 7113): (13, 16), (7113, 7177): (12, 20), (3122, 6927): (3, 15)}
@@ -95,7 +106,7 @@ def samples(edge):
 TRACKS = {edge: tuple(samples(edge)) for edge in (*JUMPS, *DROPS, *STEPS)}
 
 
-def graph(raw, *, include_xbox=True):
+def graph(raw, *, include_xbox=True, include_ct_short=True):
     if hashlib.sha256(raw).hexdigest() != BASE_SHA256:
         raise ValueError("Expected the pinned Dust II navigation. Run tools/import_map.py --check.")
     nav = json.loads(raw)
@@ -106,13 +117,19 @@ def graph(raw, *, include_xbox=True):
     for n in NEW_NODES - skip:
         nodes[n] = list(radar(FEET[n]))
         goals[n] = n
-    for a, b in WALK:
+    # The diagonal across the open CT ramp keeps teammates from queuing
+    # against the corner at 1452 on the way to the first crate.
+    with_ct_climb = include_xbox and include_ct_short
+    walk = WALK + ((4321, 8880),) if with_ct_climb else WALK
+    for a, b in walk:
         if a in skip or b in skip:
             continue
         links[a].append(b)
         links[b].append(a)
     nav["sampled_edges"] = []
     for (a, b), points in TRACKS.items():
+        if (a, b) in CT_LINKS and not with_ct_climb:
+            continue
         if a in skip or b in skip:
             continue
         links[a].append(b)

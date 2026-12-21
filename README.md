@@ -6,6 +6,8 @@ CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写�
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
 
+**2.0.2** Dust II 新增[警家跳箱上 A 小](docs/protocol.md#警家经箱子上-a-小)的路线。沿用 `move` 和 `walk` 指令，裁判会自动完成连续跳。
+
 **2.0.1** 听到起拆声后可以朝原位置射击 4 秒。隔烟盲射的单发命中率从近处 25% 线性降至 800 单位处的 5%。对手移开后，射击仍指向原位置。已有脚本继续使用 `shoot`。[听声守包规则](docs/protocol.md)
 
 **2.0.0** 将地图数据和裁判规则分开。本版提供 Dust II。已有脚本仍可用 `map_dust2`、`dust2sim.py` 和 `dust_league.py`。新脚本可以从 `cs2_map` 读取当前地图。默认地图、节点编号、经济、射击和无线电规则沿用上一版。[地图接口与迁移说明](docs/map-packs.md)
@@ -34,7 +36,7 @@ CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写�
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.1-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.2-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```

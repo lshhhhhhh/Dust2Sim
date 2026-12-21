@@ -19,7 +19,11 @@ DEST = TOOLS.parent/"dust2"
 TABLES_URL = "https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip"
 GEOMETRY_URL = "https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip"
 MESH = "de_dust2.mesh"
-NAVIGATIONS = {window_route.WINDOW_GRAPH_FILE: False, window_route.GRAPH_FILE: True}
+NAVIGATIONS = {
+    window_route.WINDOW_GRAPH_FILE: dict(include_xbox=False),
+    window_route.XBOX_GRAPH_FILE: dict(include_ct_short=False),
+    window_route.GRAPH_FILE: {},
+}
 
 
 def check(folder, *, packed=False):
@@ -29,16 +33,16 @@ def check(folder, *, packed=False):
             if hashlib.file_digest(src,"sha256").hexdigest() != hashes["packed" if packed else "content"]:
                 raise ValueError(f"Incompatible map file: {name}")
     raw = (folder / "navigation.json").read_bytes()
-    for name, include_xbox in NAVIGATIONS.items():
+    for name, options in NAVIGATIONS.items():
         derived = folder / name
-        if derived.exists() and json.loads(derived.read_bytes()) != window_route.graph(raw, include_xbox=include_xbox):
+        if derived.exists() and json.loads(derived.read_bytes()) != window_route.graph(raw, **options):
             raise ValueError(f"Incompatible navigation: {name}")
 
 
 def export_navigation(folder):
     raw = (folder / "navigation.json").read_bytes()
-    for name, include_xbox in NAVIGATIONS.items():
-        nav = window_route.graph(raw, include_xbox=include_xbox)
+    for name, options in NAVIGATIONS.items():
+        nav = window_route.graph(raw, **options)
         window_route.export_graph(folder, nav, filename=name)
 
 

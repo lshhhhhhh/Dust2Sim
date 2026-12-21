@@ -165,7 +165,8 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
     navigation = header.get("navigation")
     if map_name=="de_dust2" and header.get("build")==2000950:
         graph = HERE.parent/"dust2/navigation.json"
-        if navigation in ("dust2/navigation-1.1.1.json", "dust2/navigation-1.1.7.json"):
+        if navigation in ("dust2/navigation-1.1.1.json", "dust2/navigation-1.1.7.json",
+                          "dust2/navigation-2.0.2.json"):
             graph = graph.with_name(Path(navigation).name)
     else:
         raise ValueError("Expected Dust II build 2000950")
