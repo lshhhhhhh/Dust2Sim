@@ -86,9 +86,18 @@ CT_FIRE_TICKS = ticks(5.5)
 WALK_SPEED = WALK_RATIO
 # Convert CS units to the shared simulation grid.
 FOOTSTEP_RADIUS = 800 / SCALE
-DEFUSE_SOUND_TICKS = ticks(1)
-# Gameplay ceiling per blind bullet, not a coefficient fitted to visible duels.
-SMOKE_SOUND_HIT_CAP = 0.01
+DEFUSE_SOUND_TICKS = ticks(4)
+SMOKE_SOUND_HIT_CAP = .25
+SMOKE_SOUND_HIT_FLOOR = .05
+SMOKE_SOUND_RANGE = 800.  # CS units, independent of the listener's current hearing radius
+
+
+def smoke_sound_chance(distance_cs):
+    """Final probability per blind bullet at the remembered defuse position."""
+    fraction = min(1., max(0., distance_cs / SMOKE_SOUND_RANGE))
+    return SMOKE_SOUND_HIT_CAP - (SMOKE_SOUND_HIT_CAP - SMOKE_SOUND_HIT_FLOOR) * fraction
+
+
 PLAYER_RADIUS = RADIUS
 FRIENDLY_BULLET_SCALE = .33
 FRIENDLY_HE_SCALE = .85
@@ -299,7 +308,9 @@ class LeagueGame(GroundGame, Game):
                     timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, post_round_ticks=POST_ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,
                                 defuse_ticks=DEFUSE_TICKS, kit_defuse_ticks=KIT_DEFUSE_TICKS),
                     hearing=dict(defuse_radius=FOOTSTEP_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS,
-                                 smoke_hit_cap_pct=100*SMOKE_SOUND_HIT_CAP),
+                                 smoke_hit_cap_pct=100*SMOKE_SOUND_HIT_CAP,
+                                 smoke_hit_floor_pct=100*SMOKE_SOUND_HIT_FLOOR,
+                                 smoke_hit_range_cs=SMOKE_SOUND_RANGE),
                     movement=dict(lateral=dict(units="CS2",directions=16,sample_spacing=lateral.SPACING,
                                                max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
                                   knife_speed_ups=KNIFE_SPEED,
@@ -901,13 +912,13 @@ class LeagueGame(GroundGame, Game):
             return cover.clear(cover.eye(self.coordinate(u)),cover.eye(XYZ[node]))
         return static_visible(u["pos"],node)
 
-    def limit_sound_chance(self, u, point, chance):
-        """Hearing locates a tap. It cannot clear smoke on the current sightline."""
-        if self.smoke and chance > SMOKE_SOUND_HIT_CAP:
-            start, end = cover.eye(self.coordinate(u)), cover.eye(point)
-            if cover.obscured(start, end, self.optical_smoke()):
-                return SMOKE_SOUND_HIT_CAP
-        return chance
+    def smoke_sound_probability(self, u, point):
+        """Use only the remembered position. A visible target takes the normal visual path."""
+        if self.smoke:
+            start = self.coordinate(u)
+            if cover.obscured(cover.eye(start), cover.eye(point), self.optical_smoke()):
+                return smoke_sound_chance(math.dist(start, point) * SCALE)
+        return None
 
     def heard_defuses(self, listener):
         if not listener["hp"]:
@@ -916,8 +927,9 @@ class LeagueGame(GroundGame, Game):
         for uid, (node, until) in self.defuse_sounds[listener["id"]].items():
             chance = 0.
             if self.can_aim_at_sound(listener, node):
-                # Only use the recorded tap, never the hidden CT's current position.
-                chance = self.limit_sound_chance(listener, XYZ[node], self.chance_at_node(listener, node, 0))
+                chance = self.smoke_sound_probability(listener, XYZ[node])
+                if chance is None:
+                    chance = self.chance_at_node(listener, node, 0)
             sounds.append(dict(id=uid, side=1, node=node, pos=XY[node], until=until,
                                hit_pct=round(100*chance)))
         return sounds
@@ -947,7 +959,7 @@ class LeagueGame(GroundGame, Game):
             end = cover.eye(XYZ[sound_node])
         length = math.dist(start,end)
         if not length:
-            return [target] if target["hp"] and target is not u else []
+            return [target] if sound_node is None and target["hp"] and target is not u else []
         direction = tuple((b-a)/length for a,b in zip(start,end))
         entries = []
         for body in self.units:
@@ -1050,11 +1062,11 @@ class LeagueGame(GroundGame, Game):
         first=line[0] if line else None
         hit = False
         if first:
-            chance = self.body_chance(u, first, steadiness, ignore_smoke=sound_node is not None)
-            if sound_node is not None:
-                # The first hull may be in front of the smoke. A penetration
-                # towards the heard point must still use the blind-shot ceiling.
-                chance = self.limit_sound_chance(u, XYZ[sound_node], chance)
+            # A body in front of the smoke must not bypass the blind-shot rule.
+            # Test the real ray first, then roll once, without a second weapon roll.
+            chance = self.smoke_sound_probability(u, XYZ[sound_node]) if sound_node is not None else None
+            if chance is None:
+                chance = self.body_chance(u, first, steadiness, ignore_smoke=sound_node is not None)
             hit = self.rng.random() < chance
         u["ammo"][gun]-=1
         point=self.coords[first["id"]] if first else XYZ[sound_node]
@@ -1094,10 +1106,11 @@ class LeagueGame(GroundGame, Game):
         return self.body_chance(u,v,steadiness)
 
     def body_chance(self,u,v,steadiness,*,ignore_smoke=False):
-        # ignore_smoke lets the shot intersect a body without optical contact.
-        # Apply the ceiling *after* the weapon model, including ProAim.
-        chance = self._body_chance(u, v, steadiness, ignore_smoke=ignore_smoke)
-        return self.limit_sound_chance(u, self.coordinate(v), chance) if ignore_smoke else chance
+        if ignore_smoke:
+            chance = self.smoke_sound_probability(u, self.coordinate(v))
+            if chance is not None:
+                return chance
+        return self._body_chance(u, v, steadiness, ignore_smoke=ignore_smoke)
 
     def _body_chance(self,u,v,steadiness,*,ignore_smoke=False):
         exposure = 25*len(self.player_points(u,v,ignore_smoke=ignore_smoke))

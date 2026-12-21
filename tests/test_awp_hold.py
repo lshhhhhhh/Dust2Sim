@@ -44,7 +44,7 @@ class HeldAWPTests(unittest.TestCase):
         frame = game.step({7: dict(action=["shoot", 3])})
         self.assertTrue(frame["shots"][0][-1])
 
-    def test_partial_and_sound_only_keep_the_fit(self):
+    def test_partial_uses_fit_and_smoke_has_no_awp_bonus(self):
         game, u, v = duel(3498, 1217)
         game.step({})
         self.assertEqual(len(game.player_points(u, v)), 1)
@@ -54,7 +54,11 @@ class HeldAWPTests(unittest.TestCase):
         game.step({})
         game.smoke[v["pos"]] = game.turn + 90
         self.assertFalse(game.sees_player(u, v))
-        self.assertEqual(game.body_chance(u, v, None, ignore_smoke=True), .01)
+        self.assertFalse(game.can_target(u, v))
+        # This sightline exceeds the 800-unit hearing radius. Even a previously
+        # heard position cannot get a held-AWP bonus after retreating this far.
+        with patch("pro_aim.probability", side_effect=AssertionError("visual fit")):
+            self.assertAlmostEqual(game.body_chance(u, v, None, ignore_smoke=True), .05)
 
     def test_auto_turn_and_recent_movement_do_not_count_as_holding(self):
         game, u, v = duel(gap=10.)

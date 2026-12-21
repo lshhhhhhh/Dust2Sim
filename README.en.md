@@ -6,6 +6,8 @@ CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Pyt
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
+**2.0.1** keeps a defuse tap at its original position for four seconds. Through smoke the per-bullet hit probability drops linearly from 25% at contact to 5% at 800 units. Shots into empty space miss. Existing scripts keep using `shoot`. [Rules](docs/protocol.md)
+
 **2.0.0** separates the simulation rules from map data. This distribution includes Dust II. Existing scripts can still use `map_dust2`, `dust2sim.py` and `dust_league.py`. New scripts can import `cs2_map`. Node IDs, economy, shooting and radio rules are unchanged. [Map adapter and compatibility notes](docs/map-packs.md)
 
 **1.5.1** recalibrates per-shot hit probabilities for the AK-47 and M4A4 using [matches across seven maps](docs/rifle-sources.json) from the 2026 Cologne Major. Acquisition timing, damage, fire rates, other weapons and the player API are unchanged. Use the original referee version to reproduce an earlier match.
@@ -32,7 +34,7 @@ Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.0-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.1-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```
