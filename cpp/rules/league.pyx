@@ -281,6 +281,7 @@ class LeagueGame(GroundGame, Game):
         self.shot_offsets_ms = []
         self.shot_hitgroups = []
         self.shot_health = []
+        self.killfeed = []
         self.dropped_kits = Counter()
         self.ground_weapons = {}
         self.weapon_events = []
@@ -634,6 +635,7 @@ class LeagueGame(GroundGame, Game):
             if damage:
                 Game.take_damage(self, unit, damage)  # Objective damage has no shooter.
                 if not unit["hp"]:
+                    self.record_kill(unit, None, "c4")
                     weapon_loot.on_death(self,unit)
                 after = unit["hp"]
                 self.c4_damage.append(dict(seat=unit["id"], hp_before=before, hp_after=after,
@@ -667,6 +669,8 @@ class LeagueGame(GroundGame, Game):
     def step(self, orders):
         if self.done:
             raise ValueError("Round already settled")
+        # All seats read the same completed tick, including after death.
+        self.killfeed = []
         if self.turn >= BUY_TICKS:
             self.shop_trades = []
             self.weapon_events = []
@@ -1156,6 +1160,16 @@ class LeagueGame(GroundGame, Game):
             return round(raw*scale)
         return raw
 
+    def record_kill(self, victim, killer, kind):
+        gun = kind in WEAPONS
+        name = WEAPONS[kind].names[weapon_side(killer, kind)] if gun else kind.upper()
+        # Bullets resolve individually, including all bodies hit by one shot.
+        headshot = gun and bool(self.shot_hitgroups) and self.shot_hitgroups[-1] == 1
+        self.killfeed.append(dict(killer=None if killer is None else killer["id"],
+                                  victim=victim["id"], weapon=kind, name=name, headshot=headshot,
+                                  teamkill=killer is not None and killer is not victim
+                                  and killer["side"] == victim["side"]))
+
     def apply_combat_damage(self, victim, sources):
         total = sum(sources.values())
         before = victim["hp"]
@@ -1166,6 +1180,8 @@ class LeagueGame(GroundGame, Game):
         if not victim["hp"]:
             uid,kind = credit
             killer = self.units[uid]
+            if before > 0:
+                self.record_kill(victim, killer, kind)
             if killer["side"] != victim["side"]:
                 reward = WEAPONS[kind].reward if kind in WEAPONS else 300
                 killer["cash"] = min(MAX_CASH,killer["cash"]+reward)

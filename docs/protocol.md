@@ -11,10 +11,25 @@
 | `turn`、`phase`、`board` | 第 0–9 拍为 `buy`，第 10 拍开始 `live`，此时才开始计算 115 秒。`board` 在第 0 拍发送，含 `site_nodes`、`prices`、`timing`、`utility`、`movement`、`radio_calls` 等，后续需要的值可存进 `memory`。 |
 | `me`、`captain_id`、`match` | `me.id` 是当前席号，T 为 0–4，CT 为 5–9。`me.side` 为 0 或 1，`me.role` 为 `captain` 或 `member`。`captain_id` 是当前阵营下队长的席号。在完整对局中，`match.round` 从 1 起，`match.score[match.team]` 是己方开局前的得分。 |
 | `me.node`、`me.pos`、`me.yaw` | 临近的导航节点、实际连续雷达坐标和朝向。角度 0° 向雷达右方，90° 向下。地形含高度，同一片雷达区域可能有上下层。 |
-| `teammates`、`contacts` | 前者给出其余存活队友的 `id`、`node`、`pos`。后者可含可见队友、可见敌人及可射击的拆包声位置。用 `side` 筛选敌人，用 `source` 识别声源。 |
+| `teammates` | 其余存活队友的 `id`、`node`、`pos` 和 `yaw`。隔墙、致盲或自己阵亡时照常更新。朝向从 2.0.4 起提供，与 `me.yaw` 同一坐标系。 |
+| `contacts` | 可见队友、可见敌人及可射击的拆包声位置。用 `side` 筛选敌人，用 `source` 识别声源。队友看到的敌人不会自动共享。 |
+| `killfeed` | 从 2.0.4 起，每拍给双方十席发送上一拍结算的全部击杀，包括自己阵亡的那一拍。无击杀时为 `[]`。 |
 | `footsteps`、`defuse_sounds`、`radio` | 分别是本席听见的敌方脚步、拆包声和上一拍队友发来的广播。只听到脚步时，`hit_pct` 为 0。 |
 | `site`、`fuse`、`dropped_c4` | 已安放时，`site` 为 `"A"` 或 `"B"`。剩余引爆秒数为 `(obs["fuse"] - obs["turn"]) * 0.2`。`dropped_c4` 给本席已知的地面 C4 节点。 |
 | `ground_weapons`、`post_round` | 本席看到或够得着的枪，以及胜负锁定后剩余的行动时间。见[掉枪、捡枪和局后行动](#掉枪捡枪和局后行动)。 |
+
+击杀提示和队友雷达不消耗广播次数，也不引起分神。首拍的 `board.killfeed` 和 `board.teammate_yaw` 表示支持这两项信息。每条击杀给出击杀者席号 `killer`、阵亡者席号 `victim`、武器类别 `weapon`、实际名称 `name`、是否爆头 `headshot` 和是否误杀队友 `teamkill`。捡枪后按枪的实际型号显示。道具类别为 `he`、`fire` 或 `c4`。C4 爆炸的击杀者为 `None`，自伤出局时两个席号相同。提示不含坐标、朝向和伤害数值。每帧回放也记录当拍的 `killfeed`。
+
+例如，想记住敌方还剩谁，可以在每次决策时更新本局的 `memory`。旧版裁判没有击杀提示时，敌方人数未知。
+
+```python
+if "killfeed" in obs:
+    start = 5 if obs["me"]["side"] == 0 else 0
+    alive = memory.setdefault("enemy_ids", list(range(start, start + 5)))
+    for event in obs["killfeed"]:
+        if event["victim"] in alive:
+            alive.remove(event["victim"])
+```
 
 比如队长可以在购买拍返回 `{"action":["buy","armor"],"say":"ATTACK A"}`。在 800 元开局且未持甲时，这会花 650 元买甲。其余四名队友在第 1 拍从 `obs["radio"]` 收到 `sender`、`sent` 和 `text`。队友可以用 `sender == obs["captain_id"]` 核验身份，把约定的目标记入自己的 `memory`，然后返回本席的行动。
 

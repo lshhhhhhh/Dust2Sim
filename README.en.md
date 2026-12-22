@@ -6,6 +6,8 @@ CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Pyt
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
 
+**2.0.4** Each living ally in `obs["teammates"]` now includes `yaw` in degrees, just like `me.yaw`. All ten seats receive the previous tick’s eliminations in `obs["killfeed"]`, even after death. Each entry has `killer` (seat ID or `None` for C4), `victim`, `weapon`, `name`, `headshot` and `teamkill`. Store events in `memory` for a round history. Neither feature costs a radio call.
+
 **2.0.3** Orders from CT spawn to the A bombsite normally take the ramp. Target `ENTRANCES["short"]` to climb the crates toward A Short, or node `1587` to stop on the platform.
 
 **2.0.2** Dust II players can now climb the crates from CT spawn to A Short. Existing `move` and `walk` orders automatically use the four jumps when the climb is the fastest route.
@@ -38,7 +40,7 @@ Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.3-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.4-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```

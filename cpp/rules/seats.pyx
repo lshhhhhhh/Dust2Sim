@@ -39,7 +39,7 @@ class SeatGame(LeagueGame):
     def header(self):
         board = dict(super().header(), interface="seat-v1", radio_ticks=RADIO_COOLDOWN_TICKS,
                      radio_penalty_ticks=RADIO_PENALTY_TICKS, radio_calls=RADIO_CALLS.copy(),
-                     radio_after_death=True)
+                     radio_after_death=True, killfeed=True, teammate_yaw=True)
         if self.match_info is not None:
             board["match"] = dict(self.match_info,score=list(self.match_info["score"]))
         return board
@@ -52,7 +52,8 @@ class SeatGame(LeagueGame):
                    role="captain" if seat == captain else "member")
         own.update(move_blocked=seat in self.blocked,use_site=self.site_for_unit(me),lateral=lateral.status(self.rails[seat],self.relative_moves.get(seat)))
         own.update(throw_status(me), lineups=list(lineups_from(me["pos"])))
-        teammates = [dict(id=ally["id"], node=ally["pos"], pos=list(self.coordinate(ally)[:2]))
+        teammates = [dict(id=ally["id"], node=ally["pos"], pos=list(self.coordinate(ally)[:2]),
+                          yaw=ally["yaw"])
                      for ally in self.units
                      if ally is not me and ally["side"] == me["side"] and ally["hp"]]
         if self.turn < BUY_TICKS:
@@ -87,6 +88,7 @@ class SeatGame(LeagueGame):
                                      exposure=0,speed=0.))
         obs = dict(turn=self.turn, phase="buy" if self.turn < BUY_TICKS else "live", footsteps=footsteps,
                     me=own, captain_id=captain, teammates=teammates, contacts=contacts, radio=self.inboxes[seat],
+                    killfeed=[event.copy() for event in self.killfeed],
                     dropped_c4=self.dropped_c4 if self.knows_dropped_c4(me) else None,
                     site=self.site if self.winner is None else None, fuse=self.fuse if self.winner is None else None,
                     post_round=self.post_round(), ground_weapons=weapon_loot.seen(self,me),
@@ -147,6 +149,7 @@ class SeatGame(LeagueGame):
 
     def frame(self):
         return dict(super().frame(),radio=list(self.transmissions),
+                    killfeed=[event.copy() for event in self.killfeed],
                     distracted=[u["distracted_until"] for u in self.units])
 
 
