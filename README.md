@@ -4,7 +4,9 @@
 
 CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写一名选手，让两支队伍在 Dust II 上交手，把逐发命中、投掷物、经济和队内通信保存为 JSON，再把其中一局录成能在 CS2 里观看的 SourceTV 录像（`.dem`）。
 
-每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜，12 比 12 为平局。
+每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜。12 比 12 默认平局，可加 `--overtime 4` 最多打四轮 MR3 加时。
+
+**2.1.0** 默认 Standard 每局清空记忆。加 `--pro` 可让每名选手在一张图内保留私人笔记。换边、加时都保留，下一张图清空。[接口与换战术示例](docs/protocol.md#pro-单图个人记忆)
 
 **2.0.4** 每拍用 `obs["teammates"]` 读存活队友的坐标和朝向，用 `obs["killfeed"]` 读上一拍全场的击杀。阵亡后仍可读取，均不占用无线电。见[席位协议](docs/protocol.md#每拍怎样收发)。
 
@@ -40,7 +42,7 @@ CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写�
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.4-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.1.0-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```
@@ -64,7 +66,7 @@ $lineup = @("player.py") * 5 + @("easy_bot.py") * 5
 
 每局第 0 拍的 `obs["board"]` 给出包点、入口和导航文件路径。脚本可以从 [`map_dust2.py`](map_dust2.py) 读取节点坐标 `XYZ` 和相邻节点 `EDGES`。例如，`EDGES[obs["me"]["node"]]` 列出当前节点的所有直接出口。[选手动作与观察字段](docs/protocol.md)
 
-购买阶段的队长可以返回 `{"action": ["buy", "armor"], "say": "ATTACK A"}`，在买甲的同时告诉队友进攻 A。队友在下一拍收到消息。`memory` 可以记住本小局的战术，下一小局开始时清空。
+购买阶段的队长可以返回 `{"action": ["buy", "armor"], "say": "ATTACK A"}`，在买甲的同时告诉队友进攻 A。队友在下一拍收到消息。`memory` 记录本小局的战术。Pro 只保留脚本主动写入的 `memory["match_memory"]`，每人最多 64 KiB。队友仍通过无线电交换信息。
 
 `--lineup` 支持十个不同的脚本路径。可加 `--strict` 为每席单独计时、运行独立进程。两种模式都会执行脚本中的 Python 代码，请在受控环境运行第三方脚本。
 

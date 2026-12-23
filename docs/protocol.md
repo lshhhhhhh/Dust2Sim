@@ -1,10 +1,10 @@
-# CS2Sim 2.0.0 · 脚本接口与回放速查
+# CS2Sim 2.1.0 · 脚本接口与回放速查
 
 首拍 `board.map` 给出地图名，`board.build` 给出地图数据版本。`board.rules_revision` 标记裁判版本。节点编号只在对应的地图和数据版本内有意义。旧脚本可继续导入 `map_dust2`，新脚本可导入 `cs2_map`。[地图接口](map-packs.md)
 
 ## 每拍怎样收发
 
-示例选手为 [Easy Bot](../easy_bot.py)。脚本入口为 `decide(obs, memory)`。返回一个可序列化为 JSON 的字典，可以包含一个 `action` 和一句单行文本 `say`。省略动作表示等待。`memory` 是本席在同一小局的字典，下小局重新置空。严格模式为每席启动独立进程，首拍应在 3 秒内响应，后续每拍应在 0.2 秒内响应。
+示例选手为 [Easy Bot](../easy_bot.py)。脚本入口为 `decide(obs, memory)`。返回一个可序列化为 JSON 的字典，可以包含一个 `action` 和一句单行文本 `say`。省略动作表示等待。Standard 每小局重新置空 `memory`。Pro 可以[保留单图个人记忆](#pro-单图个人记忆)。严格模式为每席启动独立进程，首拍应在 3 秒内响应，后续每拍应在 0.2 秒内响应。
 
 | 观察字段 | 含义 |
 | --- | --- |
@@ -49,6 +49,48 @@ if not me["hp"]:
 ```
 
 裁判不会代选手喊人回防。旧脚本若在 `hp == 0` 时直接返回空字典，仍会保持沉默。
+
+## Pro 单图个人记忆
+
+用 `python cs2sim.py scrim --pro --strict --overtime 4 --replay out/pro.json` 跑一张图。默认的 Standard 每局清空整个 `memory`，加 `--pro` 启用个人记忆。`--strict` 让十席分别在独立进程内运行。加时可单独开启，默认 12 平结束，`--overtime 4` 可以继续打最多四轮 MR3，每半场三局，半场初始资金 10000。
+
+- 用 `obs.get("match", {}).get("mode") == "pro"` 判断。第一局 `memory` 仍是空字典。只有脚本写入的 `memory["match_memory"]` 会在小局最后一次决策后保存。其他键、进程全局变量均不作为单图记忆。用 `memory.pop("match_memory", None)` 删除笔记。注意 `memory.clear()` 也会清掉它。
+- 即使十席都用同一份脚本，笔记也按原队伍和队内编号分开。换边时席号会变，笔记跟人走。阵亡、换边、加时都保留。每张新图从空白开始，包括 BO3 的第二、三张图。裁判不会把笔记写入广播、比赛结果或回放。队友之间用 `say` 交流。
+- 每人最多 65536 字节，按紧凑 JSON 的 UTF-8 大小计算。顶层须为字典，键为字符串，值可用字符串、有限数值、布尔值、`None`、列表和嵌套字典。禁止不可无损还原的数据，如整数键、元组、集合或 `NaN`。本地校验失败时整局报错，不会截断笔记。
+- Pro 的 `obs["match"]["previous"]` 首局为 `None`，随后只含上局编号 `round`、获胜队伍 `winner`、结局 `reason` 和下包完成拍 `plant_turn`（含购买阶段，未下包为 `None`）。判断胜负用 `previous["winner"] == obs["match"]["team"]`，换边后仍然有效。对方的隐蔽位置、路线和购买记录不会随之提供。
+
+下面的例子让 T 方队长连续两局失利后换点。队长自己记输赢，队员靠无线电接收下一局的进攻目标。可放在源码目录作为 `player.py` 运行。切换条件来自示例脚本，裁判不会替选手调整战术。
+
+```python
+from easy_bot import decide as easy
+
+def decide(obs, memory):
+    match = obs.get("match", {})
+    if match.get("mode") != "pro" or obs["me"]["side"] != 0:
+        return easy(obs, memory)
+
+    order = easy(obs, memory)
+    if obs["turn"] == 0 and obs["me"]["id"] == obs["captain_id"]:
+        notes = memory.setdefault("match_memory", {"site": "B", "losses": 0})
+        last = match["previous"]
+        if last and notes.get("attack_round") == last["round"]:
+            lost = last["winner"] != match["team"]
+            notes["losses"] = notes["losses"] + 1 if lost else 0
+        else:
+            notes["losses"] = 0
+        if notes["losses"] >= 2:
+            notes["site"] = "A" if notes["site"] == "B" else "B"
+            notes["losses"] = 0
+        notes["attack_round"] = match["round"]
+        memory["site"] = notes["site"]
+        order["say"] = "ATTACK " + notes["site"]
+    for msg in obs["radio"]:
+        if msg["sender"] == obs["captain_id"] and msg["text"] in ("ATTACK A", "ATTACK B"):
+            memory["site"] = msg["text"][-1]
+    return order
+```
+
+宿主使用 `runner.regulation(files, seed, pro=True, overtime=4)` 时，每次调用都会创建独立的单图记忆。自行调度各局的宿主在每张图开始时新建一个 `runner.MapMemory()`，同一张图的每局都把它作为 `map_memory=` 参数交给 `runner.match`。局号从 1 连续递增到最后一局加时。双方各自的队内顺序须保持不变。
 
 ## 1.1.5 的模拟时间
 

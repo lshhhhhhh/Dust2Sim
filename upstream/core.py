@@ -140,7 +140,7 @@ class Bot:
             return None
         return time.perf_counter()
 
-    def receive(self, started, turn):
+    def receive(self, started, turn, *, max_line=MAX_LINE):
         """在时限内读取一行回复，返回这一行；失败时返回 None 并记一次失败。"""
         if self.dead or started is None:
             return None
@@ -168,7 +168,7 @@ class Bot:
         else:
             self.total_seconds += spent
             self.max_seconds = max(self.max_seconds, spent)
-        if len(line) > MAX_LINE:
+        if len(line) > max_line:
             return self.strike(turn, "输出一行超过 64 KiB")
         return line
 
@@ -213,13 +213,15 @@ class Bot:
                 "stderr_tail": list(self.stderr)[-5:]}
 
 
-def run_match(game_cls, commands, names, seed, record=True):
+def run_match(game_cls, commands, names, seed, record=True, *, on_start=None, on_finish=None):
     """运行一局。commands[i]（由 command_for 得到）坐第 i 号位。返回 (结果, 回放或 None)。"""
     game = game_cls(len(commands), seed)
     limits = getattr(game_cls, "TIME_LIMITS", DEFAULT_LIMITS)
     bots = [Bot(c, n, limits) for c, n in zip(commands, names)]
     frames = [game.frame()] if record and hasattr(game, "frame") else []
     try:
+        if on_start is not None:
+            on_start(bots)
         while not game.done:
             turn = game.turn + 1
             starts = [b.send(game.encode(i)) for i, b in enumerate(bots)]
@@ -242,6 +244,8 @@ def run_match(game_cls, commands, names, seed, record=True):
                         frame.setdefault("faults", []).append({"team": i, "reason": reason})
             if record:
                 frames.append(frame)
+        if on_finish is not None:
+            on_finish(bots, game)
     finally:
         for b in bots:
             b.close()

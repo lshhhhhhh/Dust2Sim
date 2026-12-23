@@ -4,7 +4,9 @@
 
 CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Python, pit two teams against each other on Dust II, and save the shots, grenades, economy and team radio to a JSON replay. You can then pick a round and record it as a SourceTV demo (`.dem`) to watch in Counter-Strike 2.
 
-Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins, and a 12–12 score ends in a draw.
+Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins. A 12–12 score ends in a draw by default. Add `--overtime 4` to play up to four MR3 periods.
+
+**2.1.0** Standard remains the default. Add `--pro` to keep notes for each individual player across rounds, side switches and overtime on one map. Each new map starts empty, even within a BO3.
 
 **2.0.4** Each living ally in `obs["teammates"]` now includes `yaw` in degrees, just like `me.yaw`. All ten seats receive the previous tick’s eliminations in `obs["killfeed"]`, even after death. Each entry has `killer` (seat ID or `None` for C4), `victim`, `weapon`, `name`, `headshot` and `teamkill`. Store events in `memory` for a round history. Neither feature costs a radio call.
 
@@ -40,7 +42,7 @@ Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.0.4-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.1.0-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```
@@ -64,7 +66,9 @@ $lineup = @("player.py") * 5 + @("easy_bot.py") * 5
 
 At tick zero of each round, `obs["board"]` includes the sites, entrances and navigation file path. Import `XYZ` and `EDGES` from [`map_dust2.py`](map_dust2.py) to access node coordinates and neighbors. For example, `EDGES[obs["me"]["node"]]` lists the outgoing links from your current node. [Actions and observation fields in Chinese](docs/protocol.md)
 
-During the buy phase a captain can return `{"action": ["buy", "armor"], "say": "ATTACK A"}` to buy armor and call an A attack. Teammates receive the message on the next tick. Each player can use `memory` to remember the call for the rest of the round. It resets at the start of the next round.
+During the buy phase a captain can return `{"action": ["buy", "armor"], "say": "ATTACK A"}` to buy armor and call an A attack. Teammates receive the message on the next tick. Standard resets `memory` after every round.
+
+In Pro, store personal notes in `memory.setdefault("match_memory", {})`. Only this field persists. Use a JSON object with string keys, finite numbers and at most 65,536 bytes of compact UTF-8 JSON. Clearing the dictionary also deletes the notes. Notes are private to each seat and excluded from replays. Teammates still communicate by radio. When `obs["match"].get("mode") == "pro"`, `obs["match"]["previous"]` is either `None` or the previous round's number, winning team, reason and plant tick (`round`, `winner`, `reason`, `plant_turn`). Compare the winner to `obs["match"]["team"]` across side switches.
 
 You can pass ten different script paths after `--lineup`. Add `--strict` to give each slot its own process and enforce response deadlines. Both modes execute the submitted Python code, so run third-party scripts in a controlled environment.
 
