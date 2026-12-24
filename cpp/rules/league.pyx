@@ -250,6 +250,11 @@ class LeagueGame(GroundGame, Game):
         self.airborne = []
         self.throw_events = []
         self.fires = {}
+        # A seat learns only patches it physically touches. A new fire on the
+        # same node gets a fresh contact set, even before the old one expires.
+        self.fire_contacts = {}
+        self.in_fire = set()
+        self.damage_taken = defaultdict(Counter)
         self.area_events = []
         self.area_damage = []
         self.flash_events = []
@@ -297,6 +302,7 @@ class LeagueGame(GroundGame, Game):
 
     def header(self):
         return dict(super().header(), rules="league", rules_version=21, rules_revision=RULES_REVISION, prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
+                    fire_contact=True, damage_taken=True,
                     pickup=dict(reach=STEP,auto_empty_primary=True,action="pickup",draw_ticks=weapon_loot.DRAW_TICKS),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
@@ -421,6 +427,7 @@ class LeagueGame(GroundGame, Game):
         state["dropped_c4"] = None
         for u in state["allies"]:
             actor = self.units[u["id"]]
+            u.update(self.damage_feedback(actor))
             u["ground_weapons"] = weapon_loot.seen(self,actor)
             u.update(throw_status(actor))
             u["use_site"] = self.site_for_unit(actor)
@@ -444,12 +451,16 @@ class LeagueGame(GroundGame, Game):
             unit["side"] == 0 or (unit["hp"] > 0 and self.perceives(unit,self.dropped_c4)))
 
     def resolve_area_items(self):
+        self.in_fire.clear()
         if not self.airborne and not self.fires:
             return
         tick=self.turn+1
         landed=[p for p in self.airborne if tick >= p["lands"]]
         self.airborne=[p for p in self.airborne if tick < p["lands"]]
         self.fires={n:f for n,f in self.fires.items() if f[1]>tick}
+        for n in tuple(self.fire_contacts):
+            if n not in self.fires:
+                del self.fire_contacts[n]
         damage=defaultdict(Counter)
         # Place every cloud first, including simultaneous throws from opposite sides.
         for p in landed:
@@ -471,6 +482,7 @@ class LeagueGame(GroundGame, Game):
             if kind=="fire":
                 duration = CT_FIRE_TICKS if self.units[owner]["side"] else FIRE_TICKS
                 self.fires[n]=(owner,tick+duration)
+                self.fire_contacts.pop(n,None)
             elif kind=="he":
                 affected={}
                 for u in self.units:
@@ -488,14 +500,19 @@ class LeagueGame(GroundGame, Game):
                         if until>tick and smoke_touches_fire(c,n)),None)
             if cloud is not None:
                 del self.fires[n]
+                self.fire_contacts.pop(n,None)
                 self.area_events.append(dict(kind="extinguish",pos=XY[n],node=n,smoke_node=cloud))
                 self.events.append("烟雾熄灭火区")
         for u in self.units:
             if not u["hp"] or not self.fires:
                 continue
-            nearest=min((n for n in self.fires if self.affected_at(n,u,FIRE_RADIUS)),
-                        key=lambda n:(math.dist(XYZ[n],self.coordinate(u)),n),default=None)
-            if nearest is not None:
+            touched=[n for n in self.fires if self.affected_at(n,u,FIRE_RADIUS)]
+            if touched:
+                self.in_fire.add(u["id"])
+                for n in touched:
+                    self.fire_contacts.setdefault(n,set()).add(u["id"])
+                # Overlapping patches still inflict only one tick of damage.
+                nearest=min(touched,key=lambda n:(math.dist(XYZ[n],self.coordinate(u)),n))
                 owner=self.fires[nearest][0]
                 damage[u["id"]][owner,"fire"]+=self.scaled_damage(owner,u,7,FRIENDLY_FIRE_SCALE)
         for uid,sources in damage.items():
@@ -520,11 +537,17 @@ class LeagueGame(GroundGame, Game):
         return (any(c.contains(start) for _, c in following)
                 and not any(c.contains(end) for _, c in following))
 
+    def damage_feedback(self,u):
+        return dict(in_fire=bool(u["hp"] and u["id"] in self.in_fire),
+                    damage_taken=dict(self.damage_taken.get(u["id"],{})))
+
     def visible_zones(self,u):
-        if not u["hp"] or u["blind_until"]>self.turn:
+        if not u["hp"]:
             return []
         zones=[dict(kind="fire",node=n,until=until) for n,(_,until) in self.fires.items()
-               if self.perceives(u,n)]
+               if until>self.turn and (u["id"] in self.fire_contacts.get(n,()) or self.perceives(u,n))]
+        if u["blind_until"]>self.turn:
+            return zones
         for p in self.airborne:
             if self.perceives(u,p["node"]):
                 zones.append(dict(kind="incoming_"+p["kind"],node=p["node"],until=p["lands"]))
@@ -634,6 +657,7 @@ class LeagueGame(GroundGame, Game):
             damage = c4_blast.health_loss(self.site, self.coordinate(unit), unit["pos"])
             if damage:
                 Game.take_damage(self, unit, damage)  # Objective damage has no shooter.
+                self.damage_taken[unit["id"]]["c4"]+=before-unit["hp"]
                 if not unit["hp"]:
                     self.record_kill(unit, None, "c4")
                     weapon_loot.on_death(self,unit)
@@ -671,6 +695,7 @@ class LeagueGame(GroundGame, Game):
             raise ValueError("Round already settled")
         # All seats read the same completed tick, including after death.
         self.killfeed = []
+        self.damage_taken.clear()
         if self.turn >= BUY_TICKS:
             self.shop_trades = []
             self.weapon_events = []
@@ -1187,8 +1212,7 @@ class LeagueGame(GroundGame, Game):
                 killer["cash"] = min(MAX_CASH,killer["cash"]+reward)
             elif uid != victim["id"]:
                 killer["cash"] = max(0,killer["cash"]-300)
-        if not any((uid != victim["id"] and self.units[uid]["side"] == victim["side"])
-                   or (uid,victim["id"]) in self.impact_records for uid,_ in sources):
+        if not total:
             return
         # Allocate actual HP after shared armor and overkill, preserving the sum.
         shares = {k:lost*v//total for k,v in sources.items()}
@@ -1196,6 +1220,8 @@ class LeagueGame(GroundGame, Game):
         for k in ordered[:lost-sum(shares.values())]:
             shares[k] += 1
         for (uid,kind),hp in shares.items():
+            if hp:
+                self.damage_taken[victim["id"]]["bullet" if kind in WEAPONS else kind]+=hp
             if kind in WEAPONS and (uid,victim["id"]) in self.impact_records:
                 impact=self.impact_records.pop((uid,victim["id"]))
                 impact.update(hp=hp,kill=not victim["hp"] and credit==(uid,kind))

@@ -39,7 +39,7 @@ class SeatGame(LeagueGame):
     def header(self):
         board = dict(super().header(), interface="seat-v1", radio_ticks=RADIO_COOLDOWN_TICKS,
                      radio_penalty_ticks=RADIO_PENALTY_TICKS, radio_calls=RADIO_CALLS.copy(),
-                     radio_after_death=True, killfeed=True, teammate_yaw=True)
+                     radio_after_death=True, killfeed=True, teammate_yaw=True, teammate_hp=True)
         if self.match_info is not None:
             board["match"] = dict(self.match_info,score=list(self.match_info["score"]))
         return board
@@ -52,8 +52,9 @@ class SeatGame(LeagueGame):
                    role="captain" if seat == captain else "member")
         own.update(move_blocked=seat in self.blocked,use_site=self.site_for_unit(me),lateral=lateral.status(self.rails[seat],self.relative_moves.get(seat)))
         own.update(throw_status(me), lineups=list(lineups_from(me["pos"])))
+        own.update(self.damage_feedback(me))
         teammates = [dict(id=ally["id"], node=ally["pos"], pos=list(self.coordinate(ally)[:2]),
-                          yaw=ally["yaw"])
+                          yaw=ally["yaw"], hp=ally["hp"])
                      for ally in self.units
                      if ally is not me and ally["side"] == me["side"] and ally["hp"]]
         if self.turn < BUY_TICKS:

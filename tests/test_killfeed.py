@@ -34,7 +34,7 @@ class PublicInformation(unittest.TestCase):
                 g.units[i]["hp"] = hp
                 obs = json.loads(g.encode(i))
                 self.assertEqual([p["id"] for p in obs["teammates"]], [i+1, i+3, i+4])
-                self.assertEqual(obs["teammates"][0], dict(id=i+1, yaw=182.75,
+                self.assertEqual(obs["teammates"][0], dict(id=i+1, yaw=182.75, hp=100,
                                  node=g.units[i+1]["pos"], pos=list(g.coordinate(g.units[i+1])[:2])))
                 self.assertTrue(all("yaw" not in c for c in obs["contacts"]))
             g.units[i + 1]["yaw"] = 15
@@ -49,6 +49,9 @@ class PublicInformation(unittest.TestCase):
         g.units[0]["hp"] = 1
         g.units[5].update(yaw=bearing(708, 1053), secondary_side=0)
         g.units[8]["hp"] = 0
+        targets = [c for c in json.loads(g.encode(5))["contacts"] if c["id"] == 0]
+        self.assertTrue(targets)
+        self.assertNotIn("hp", targets[0])
         with patch.object(g, "shot_locations", return_value={1: 1}):
             for _ in range(24):
                 frame = g.step({5: {"action": ["shoot", 0]}})
