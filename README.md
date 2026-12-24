@@ -6,6 +6,8 @@ CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写�
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜。12 比 12 默认平局，可加 `--overtime 4` 最多打四轮 MR3 加时。
 
+**2.1.2** Standard 和 Pro 的目视射击会检查掩体挡住了哪些部位。敌人只露头时，原本打向身体的子弹会被掩体挡住。脚本可通过 `hit_pct` 读取更新后的命中率估计。[查看掩体规则](docs/protocol.md#掩体与命中部位)
+
 **2.1.1** Standard 和 Pro 的选手踩进火区时，即使背对火源也会收到 `me.in_fire` 提示，并能在 `me.zones` 里查到接触过的火区。`me.damage_taken` 按类型记录上一拍实际损失的血量。`obs["teammates"]` 每拍提供存活队友的当前血量 `hp`。[脚本用法](docs/protocol.md#接触火区和受伤反馈)
 
 **2.1.0** 默认 Standard 每局清空记忆。加 `--pro` 可让每名选手在一张图内保留私人笔记。换边、加时都保留，下一张图清空。[接口与换战术示例](docs/protocol.md#pro-单图个人记忆)
@@ -44,7 +46,7 @@ CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写�
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.1.1-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.1.2-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```

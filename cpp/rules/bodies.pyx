@@ -1,5 +1,6 @@
 """Standing player hulls in simulation coordinates, rooted at the feet."""
 cimport mechanics as mech
+from libc.math cimport sqrt
 from functools import lru_cache
 from itertools import combinations
 import math
@@ -26,6 +27,59 @@ def box_entry(origin, delta, lower, upper, limit):
 def body_entry(origin, direction, node, reach):
     x,y,z = XYZ[node]
     return box_entry(origin,direction,(x-RADIUS,y-RADIUS,z),(x+RADIUS,y+RADIUS,z+HEIGHT),reach)
+
+
+# Movement still uses the 32 x 32 x 72 hull above. The standing shot proxy
+# includes the four visibility samples (in particular the shoulders at ±12).
+# Each section is a finite vertical cylinder, in game units above the feet.
+SHOT_ZONES = ((0., 23., 9.), (23., 56., 12.5), (56., 72., 6.))
+cdef double _scale = SCALE
+
+
+def bullet_entry(origin, direction, feet):
+    """First positive intersection and hitgroup. Input is a normalized radar ray."""
+    cdef double x = (origin[0]-feet[0])*_scale
+    cdef double y = (origin[1]-feet[1])*_scale
+    cdef double z = (origin[2]-feet[2])*_scale
+    cdef double dx = direction[0], dy = direction[1], dz = direction[2]
+    cdef double a = dx*dx+dy*dy, b = -(x*dx+y*dy), side = x*dy-y*dx
+    cdef double low, high, r, disc, lo, hi, z0, z1, h, nearest = 1e30
+    cdef int region = -1, i
+    if a > 1e-14 and side*side >= a*12.5*12.5:
+        return None
+    for i in range(3):
+        low, high, r = SHOT_ZONES[i]
+        if a > 1e-14:
+            disc = a*r*r - side*side
+            if disc <= 0:
+                continue
+            disc = sqrt(disc)
+            lo, hi = max(0., (b-disc)/a), (b+disc)/a
+        else:
+            if x*x+y*y >= r*r:
+                continue
+            lo, hi = 0., 1e30
+        if abs(dz) > 1e-12:
+            z0, z1 = (low-z)/dz, (high-z)/dz
+            lo, hi = max(lo, min(z0,z1)), min(hi, max(z0,z1))
+        elif not low <= z < high:
+            continue
+        if lo < hi and lo < nearest:
+            nearest, region = lo, i
+    if region == -1:
+        return None
+    h = z + nearest*dz
+    if region == 2:
+        group = 1
+    elif region == 0:
+        group = 6 if side < 0 else 7
+    elif h < 35:
+        group = 3
+    elif a > 1e-14 and side*side >= a*9.5*9.5:
+        group = 4 if side < 0 else 5
+    else:
+        group = 2
+    return nearest/_scale, group
 
 
 @lru_cache(maxsize=16384)

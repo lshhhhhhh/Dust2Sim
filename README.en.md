@@ -6,6 +6,8 @@ CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Pyt
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins. A 12–12 score ends in a draw by default. Add `--overtime 4` to play up to four MR3 periods.
 
+**2.1.2** Standard and Pro both check which body parts are exposed. If only the head is visible, cover stops shots aimed at the body. The estimated `hit_pct` reflects this change. [Cover rules](docs/protocol.md#掩体与命中部位)
+
 **2.1.1** Standard and Pro report `me.in_fire` even when a player faces away from the fire. Active patches the player touched remain in `me.zones` while the player is alive. `me.damage_taken` gives actual HP lost by damage type on the previous tick. Each living ally in `obs["teammates"]` now includes current `hp` every tick.
 
 **2.1.0** Standard remains the default. Add `--pro` to keep notes for each individual player across rounds, side switches and overtime on one map. Each new map starts empty, even within a BO3.
@@ -44,7 +46,7 @@ Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.1.1-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install ./dust2sim_engine-2.1.2-cp312-cp312-win_amd64.whl
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```

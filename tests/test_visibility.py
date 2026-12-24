@@ -31,6 +31,78 @@ class VisionTests(unittest.TestCase):
     def contacts(self):
         return [p for p in self.g.observe(0)["contacts"] if p["id"] == 5]
 
+    def test_visible_impact_points_and_weapon_profile(self):
+        g,u,v = self.g,self.u,self.v
+        points,weights,share = g.visual_profile(u,v)
+        self.assertEqual(share,1.)
+        self.assertEqual(weights,g.shot_locations(u,v))
+        self.assertEqual(set(points),set(range(1,8)))
+        for group,point in points.items():
+            self.assertEqual(g.bullet_path(u,point)[0],(v,group))
+
+        # At a corner, seeing one arm does not make the head a larger target.
+        self.place(3977,10157)
+        points,weights,share = g.visual_profile(u,v)
+        open_weights = g.shot_locations(u,v)
+        self.assertEqual(share,1.)
+        self.assertEqual(set(points),{1,4})
+        self.assertEqual(set(weights),{1,4})
+        self.assertAlmostEqual(weights[1]/sum(weights.values()),
+                               open_weights[1]/sum(open_weights.values()))
+
+    def test_only_visible_arm_takes_damage(self):
+        from unittest.mock import patch
+        g,u,v = self.g,self.u,self.v
+        self.place(1053,5183)
+        g.prepare_actions({},[])
+        g.shot_clock = g.turn*200
+        points,weights,share = g.visual_profile(u,v)
+        self.assertEqual(set(weights),{4})
+        self.assertEqual(share,1.)
+        self.assertEqual(g.hit_chance(u,v),g._body_chance(u,v,None))
+        damage = {}
+        with patch.object(g.rng,"random",return_value=0.):
+            self.assertTrue(g.fire_bullet(u,v,damage))
+        self.assertEqual(g.shot_hitgroups,[4])
+        self.assertEqual(g.shot_points,[points[4]])
+        self.assertGreater(damage[5],0)
+
+    def test_dust2_head_only_cover_stops_body_hits(self):
+        from unittest.mock import patch
+        # A real, smoke-free Dust II sightline. Reverse direction sees all four samples.
+        self.place(2064,8979)
+        g,u,v = self.g,self.u,self.v
+        g.prepare_actions({},[])
+        g.shot_clock = g.turn*200
+        self.assertEqual(g.player_points(u,v),(cover.eye(XYZ[8979]),))
+        self.assertEqual(len(g.player_points(v,u)),4)
+        self.assertEqual(set(g.visual_profile(u,v)[0]),{1})
+        for gun in ("pistol","smg","rifle","deagle","awp"):
+            with self.subTest(gun=gun):
+                u["gun"] = gun
+                u["ammo"][gun] = 2
+                profile = g.shot_locations(u,v)
+                p = g._body_chance(u,v,None)*profile[1]/sum(profile.values())
+                self.assertGreater(p,0.)
+                self.assertAlmostEqual(g.hit_chance(u,v),p)
+                c = self.contacts()[0]
+                self.assertEqual((c["exposure"],c["hit_pct"]),(25,round(100*p)))
+                damage = {}
+                # Force the same successful aim roll, first at chest height, then at head height.
+                with patch.object(g.rng,"random",return_value=0.), \
+                     patch.object(g.rng,"choices",side_effect=[[2],[1]]):
+                    self.assertTrue(g.fire_bullet(u,v,damage))
+                    self.assertFalse(damage)
+                    self.assertIsNone(g.shot_hitgroups[-1])
+                    self.assertFalse(cover.clear(cover.eye(g.coordinate(u)),g.shot_points[-1]))
+                    g.shot_clock += 2000
+                    self.assertTrue(g.fire_bullet(u,v,damage))
+                    self.assertGreater(damage[5],0)
+                    self.assertEqual(g.shot_hitgroups[-1],1)
+                    self.assertEqual(g.shot_points[-1],cover.eye(XYZ[8979]))
+                self.assertEqual(u["ammo"][gun],0)
+                g.shot_clock += 2000
+
     def flash(self, origin, target, *, smoke=True, back=False):
         self.reset_game()
         self.place(origin, target)

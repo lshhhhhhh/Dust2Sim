@@ -18,6 +18,10 @@ except ModuleNotFoundError:
 EYE = 60 / SCALE
 MESH = VisibilityChecker(ASSETS / (MAP_NAME + ".mesh"))
 SAMPLES = ((0, 60), (-12, 45), (12, 45), (0, 27))
+# Same head, shoulders and abdomen as perception, plus a centre chest
+# and two lower legs. Match the sign of the lateral offset in bullet_entry.
+_DAMAGE_SAMPLES = ((1, 0, 60), (2, 0, 45), (3, 0, 27), (4, -12, 45),
+                   (5, 12, 45), (6, -5, 13), (7, 5, 13))
 
 
 def eye(p):
@@ -41,6 +45,32 @@ def silhouette(start, target):
         if clear(source, p):
             points.append(p)
     return tuple(points)
+
+
+@lru_cache(maxsize=16384)
+def _damage_silhouette(start, target):
+    """Cache only map geometry. A live plume is tested at shot time."""
+    dx, dy = target[0]-start[0], target[1]-start[1]
+    width = math.hypot(dx, dy) or 1.
+    source = eye(start)
+    result = []
+    for group, lateral, height in _DAMAGE_SAMPLES:
+        offset = lateral / (SCALE * width)
+        p = (target[0]+dy*offset, target[1]-dx*offset, target[2]+height/SCALE)
+        result.append((group, p, clear(source, p)))
+    return tuple(result)
+
+
+def damage_points(start, target, clouds):
+    """Possible aim points once the four-sample perception test has succeeded."""
+    origin = eye(start)
+    return {group:p for group,p,clear_ray in _damage_silhouette(start, target)
+            if clear_ray and not (clouds and obscured(origin, p, clouds))}
+
+
+def aim_point(start, target, group):
+    """Also available behind cover for recording a stopped bullet."""
+    return _damage_silhouette(start, target)[group-1][1]
 
 
 # Fit to the standing eye at the long crossing and the raised A-site boxes.

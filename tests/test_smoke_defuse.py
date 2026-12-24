@@ -84,8 +84,26 @@ class SmokeDefuseTests(unittest.TestCase):
         self.assertNotIn("source", exposed)
         self.assertEqual(exposed["exposure"], 25)
         self.assertGreater(exposed["hit_pct"], 1)
+        self.assertEqual(set(g.visual_profile(u,v)[0]),{5})
         g.defuse_sounds[0].clear()
         self.assertEqual(contact(g), exposed)
+        g.smoke.clear()
+        self.assertEqual(len(g.visual_profile(u,v)[0]),7)
+
+    def test_visual_penetration_follows_one_ray(self):
+        g,u,v = defuse()
+        place(g,6,1828)
+        g.units[6]["hp"] = v["hp"] = 1
+        u["ammo"]["rifle"] = 1
+        chest = g.visual_profile(u,v)[0][2]
+        with patch.object(g.rng,"random",return_value=0.), \
+             patch.object(g.rng,"choices",return_value=[2]) as choose:
+            f = g.step({0:dict(action=["shoot",5])})
+        self.assertEqual(choose.call_count,1)
+        self.assertEqual(f["shot_points"],[chest])
+        self.assertEqual([(p["target"],p["hitgroup"]) for p in f["penetrations"][0]["hits"]],
+                         [(6,1),(5,2)])
+        self.assertEqual([(k["victim"],k["headshot"]) for k in f["killfeed"]],[(6,True),(5,False)])
 
     def test_smoke_changes_after_sound_and_does_not_extend_it(self):
         g, u, v = defuse()

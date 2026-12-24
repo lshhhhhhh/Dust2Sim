@@ -12,7 +12,7 @@ from _dust2sim_physics import __version__ as RULES_REVISION
 import random
 from collections import Counter, defaultdict
 from functools import lru_cache
-from bodies import EYE, HEIGHT, RADIUS, WIDTH, box_entry
+from bodies import EYE, HEIGHT, RADIUS, WIDTH, box_entry, bullet_entry
 
 from locomotion import GroundGame, RUN_SPEED, KNIFE_SPEED, STEP_MS, WALK_RATIO
 from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
@@ -114,6 +114,13 @@ def bearing(source, target):
 
 def delta_angle(target, current):
     return (target-current+180) % 360-180
+
+
+def _ray(start, end):
+    length = math.dist(start, end)
+    if not length:
+        return None
+    return tuple((b-a)/length for a,b in zip(start,end))
 
 
 def in_view(start, yaw, point):
@@ -983,12 +990,12 @@ class LeagueGame(GroundGame, Game):
             points = self.player_points(u,target)
             if not points:
                 return []
-            end = points[0]
-        else:
-            end = cover.eye(XYZ[sound_node])
+            return [body for body,_ in self.bullet_path(u,points[0])]
+        # The public audible-tap rule keeps its fixed ray and standing hull.
+        end = cover.eye(XYZ[sound_node])
         length = math.dist(start,end)
         if not length:
-            return [target] if sound_node is None and target["hp"] and target is not u else []
+            return []
         direction = tuple((b-a)/length for a,b in zip(start,end))
         entries = []
         for body in self.units:
@@ -1002,6 +1009,28 @@ class LeagueGame(GroundGame, Game):
             if cover.clear(start,point):
                 entries.append((entry,body["id"]))
         return [self.units[i] for _,i in sorted(entries)]
+
+    def bullet_path(self, u, end, *, stopped_at=None):
+        """Actual 3D ray, sorted by first body entry. Smoke is not solid."""
+        start = cover.eye(self.coordinate(u))
+        direction = _ray(start,end)
+        if direction is None:
+            return []
+        limit = math.dist(start,end) if stopped_at is not None else math.inf
+        entries = []
+        for body in self.units:
+            if not body["hp"] or body is u or body is stopped_at:
+                continue
+            intersection = bullet_entry(start,direction,self.coordinate(body))
+            if intersection is None:
+                continue
+            entry,group = intersection
+            if entry >= limit:
+                continue
+            point = tuple(a+d*(entry+1e-6) for a,d in zip(start,direction))
+            if cover.clear(start,point):
+                entries.append((entry,body["id"],group))
+        return [(self.units[i],group) for _,i,group in sorted(entries)]
 
     def resolve_fire(self, orders, units):
         self.firing_orders=orders
@@ -1075,6 +1104,29 @@ class LeagueGame(GroundGame, Game):
     def shot_locations(self, u, first, *, ignore_smoke=False):
         return HIT_LOCATIONS[u["gun"]]
 
+    def visual_profile(self, u, v):
+        """Keep the fitted head share. Allocate body hits to exposed body points."""
+        points = cover.damage_points(tuple(self.coordinate(u)), tuple(self.coordinate(v)),
+                                     self.optical_smoke())
+        weights = self.shot_locations(u, v)
+        if not points:
+            return points, {}, 0.
+        if len(points) == len(weights):
+            return points, weights, 1.
+        allowed = {g:w for g,w in weights.items() if g in points}
+        if 1 not in allowed:
+            return points, allowed, 1.
+        if len(allowed) == 1:
+            # A shot that would hit the body must now miss, never turn into
+            # a guaranteed headshot. Expose this same reduction to hit_pct.
+            return points, weights, weights[1] / sum(weights.values())
+        # Exposure already affects the aim fit. A rare arm hit in an open
+        # duel does not imply a near-zero hit chance on a visible shoulder.
+        body = sum(w for g,w in weights.items() if g != 1)
+        visible_body = sum(w for g,w in allowed.items() if g != 1)
+        allowed[1] *= visible_body / body
+        return points, allowed, 1.
+
     def fire_bullet(self, u, v, damage, *, steadiness=None):
         gun,uid=u["gun"],u["id"]
         if not u["ammo"][gun]:
@@ -1085,31 +1137,52 @@ class LeagueGame(GroundGame, Game):
             sound_node = self.shot_aim(u,v)
             if sound_node is None:
                 return
-        line=self.shot_line(u,v,sound_node=sound_node)[:weapon.max_bodies]
-        if not line and sound_node is None:
-            return
-        first=line[0] if line else None
-        hit = False
-        if first:
-            # A body in front of the smoke must not bypass the blind-shot rule.
-            # Test the real ray first, then roll once, without a second weapon roll.
-            chance = self.smoke_sound_probability(u, XYZ[sound_node]) if sound_node is not None else None
-            if chance is None:
-                chance = self.body_chance(u, first, steadiness, ignore_smoke=sound_node is not None)
-            hit = self.rng.random() < chance
+        stopped_at = None
+        if sound_node is None:
+            point = self.player_points(u,v)[0]
+            # Roll the fit and then the location, in the same order as in
+            # open duels. An occluded body roll can still hit a player in front.
+            hit = self.rng.random() < self._body_chance(u, v, steadiness)
+            if hit:
+                points, weights, _ = self.visual_profile(u, v)
+                # Sample once on the intended player, then trace this same ray
+                # through any intervening players and on to the back wall.
+                group = self.rng.choices(tuple(weights), weights=tuple(weights.values()))[0]
+                if group in points:
+                    point = points[group]
+                else:
+                    point = cover.aim_point(tuple(self.coordinate(u)),tuple(self.coordinate(v)),group)
+                    stopped_at = v
+            line = self.bullet_path(u,point,stopped_at=stopped_at)[:weapon.max_bodies]
+            hit = hit and bool(line)
+        else:
+            # Hearing alone never reveals the player's current location or
+            # samples the visual model through smoke. Keep the distance roll.
+            point = cover.eye(XYZ[sound_node])
+            bodies = self.shot_line(u,v,sound_node=sound_node)[:weapon.max_bodies]
+            hit, group = False, None
+            if bodies:
+                chance = self.smoke_sound_probability(u, XYZ[sound_node])
+                if chance is None:
+                    chance = self.body_chance(u, bodies[0], steadiness, ignore_smoke=True)
+                hit = self.rng.random() < chance
+                if hit:
+                    locations = self.shot_locations(u,bodies[0],ignore_smoke=True)
+                    group = self.rng.choices(tuple(locations),weights=tuple(locations.values()))[0]
+            line = [(body,group) for body in bodies]
         u["ammo"][gun]-=1
-        point=self.coords[first["id"]] if first else XYZ[sound_node]
-        self.shot_floor.append(point[2])
-        self.shot_points.append(self.player_points(u,v)[0] if sound_node is None else cover.eye(XYZ[sound_node]))
-        self.shots.append([uid,first["id"] if first else v["id"],self.coords[uid][:2],point[:2],hit])
-        self.shot_hitgroups.append(None)
+        first = line[0][0] if line else None
+        floor = self.coords[first["id"]] if first else self.coords[v["id"]]
+        if not first and sound_node is not None:
+            floor = XYZ[sound_node]
+        self.shot_floor.append(floor[2])
+        self.shot_points.append(point)
+        self.shots.append([uid,first["id"] if first else v["id"],self.coords[uid][:2],floor[:2],hit])
+        self.shot_hitgroups.append(line[0][1] if hit else None)
         if not hit:
             return True
         impacts=[]
-        locations=self.shot_locations(u,first,ignore_smoke=sound_node is not None)
-        group=self.rng.choices(tuple(locations),weights=tuple(locations.values()))[0]
-        self.shot_hitgroups[-1]=group
-        for depth,body in enumerate(line):
+        for depth,(body,group) in enumerate(line):
             victim=body["id"]
             distance=math.dist(self.coords[uid],self.coords[victim])*SCALE
             health,armor_loss=bullet_damage(gun,weapon_side(u),group,distance,body["armor"],body.get("helmet",False))
@@ -1122,7 +1195,7 @@ class LeagueGame(GroundGame, Game):
             self.hits[victim][uid,gun]=amount
             damage[victim]=damage.get(victim,0)+amount
             if len(line)>1:
-                impact=dict(target=victim,pos=XY[body["pos"]],hp=0,kill=False)
+                impact=dict(target=victim,pos=XY[body["pos"]],hp=0,kill=False,hitgroup=group)
                 self.impact_records[uid,victim]=impact
                 impacts.append(impact)
         if impacts:
@@ -1139,7 +1212,12 @@ class LeagueGame(GroundGame, Game):
             chance = self.smoke_sound_probability(u, self.coordinate(v))
             if chance is not None:
                 return chance
-        return self._body_chance(u, v, steadiness, ignore_smoke=ignore_smoke)
+            share = 1.
+        else:
+            share = self.visual_profile(u,v)[2]
+        if not share:
+            return 0.
+        return share * self._body_chance(u, v, steadiness, ignore_smoke=ignore_smoke)
 
     def _body_chance(self,u,v,steadiness,*,ignore_smoke=False):
         exposure = 25*len(self.player_points(u,v,ignore_smoke=ignore_smoke))
@@ -1189,7 +1267,9 @@ class LeagueGame(GroundGame, Game):
         gun = kind in WEAPONS
         name = WEAPONS[kind].names[weapon_side(killer, kind)] if gun else kind.upper()
         # Bullets resolve individually, including all bodies hit by one shot.
-        headshot = gun and bool(self.shot_hitgroups) and self.shot_hitgroups[-1] == 1
+        impact = self.impact_records.get((killer["id"],victim["id"])) if gun and killer else None
+        group = impact["hitgroup"] if impact else (self.shot_hitgroups[-1] if self.shot_hitgroups else None)
+        headshot = gun and group == 1
         self.killfeed.append(dict(killer=None if killer is None else killer["id"],
                                   victim=victim["id"], weapon=kind, name=name, headshot=headshot,
                                   teamkill=killer is not None and killer is not victim
