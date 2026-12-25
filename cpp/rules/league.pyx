@@ -1127,6 +1127,31 @@ class LeagueGame(GroundGame, Game):
         allowed[1] *= visible_body / body
         return points, allowed, 1.
 
+    def visual_aim(self, u, v, points, weights):
+        """Split the existing head roll, never retry a shot or skip a blocker."""
+        if 1 in points and 1 in weights:
+            feet = tuple(self.coordinate(v))
+            source = cover.eye(self.coordinate(u))
+            eye = points[1]
+            if eye[2] > source[2]:
+                entry = bullet_entry(source, _ray(source, eye), feet)
+                if entry is not None and entry[1] != 1:
+                    # An uphill eye ray can enter the wider torso before the
+                    # head. Sample the exposed head vertically, keeping the
+                    # original low ray. One weighted draw still selects the
+                    # point for the entire bullet, including penetrations.
+                    rays = cover.uphill_points(source, feet, self.optical_smoke())
+                    if rays:
+                        choices, mass = [], []
+                        for group, weight in weights.items():
+                            options = (eye, *rays) if group == 1 else (points.get(group),)
+                            for point in options:
+                                choices.append((group, point))
+                                mass.append(weight / len(options))
+                        return self.rng.choices(choices, weights=mass)[0]
+        group = self.rng.choices(tuple(weights), weights=tuple(weights.values()))[0]
+        return group, points.get(group)
+
     def fire_bullet(self, u, v, damage, *, steadiness=None):
         gun,uid=u["gun"],u["id"]
         if not u["ammo"][gun]:
@@ -1147,10 +1172,8 @@ class LeagueGame(GroundGame, Game):
                 points, weights, _ = self.visual_profile(u, v)
                 # Sample once on the intended player, then trace this same ray
                 # through any intervening players and on to the back wall.
-                group = self.rng.choices(tuple(weights), weights=tuple(weights.values()))[0]
-                if group in points:
-                    point = points[group]
-                else:
+                group, point = self.visual_aim(u, v, points, weights)
+                if point is None:
                     point = cover.aim_point(tuple(self.coordinate(u)),tuple(self.coordinate(v)),group)
                     stopped_at = v
             line = self.bullet_path(u,point,stopped_at=stopped_at)[:weapon.max_bodies]

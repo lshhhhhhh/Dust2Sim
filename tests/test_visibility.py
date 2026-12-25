@@ -31,6 +31,58 @@ class VisionTests(unittest.TestCase):
     def contacts(self):
         return [p for p in self.g.observe(0)["contacts"] if p["id"] == 5]
 
+    def test_uphill_aim_records_the_first_hit_on_the_actual_ray(self):
+        from unittest.mock import patch
+        self.place(2,14)
+        g,u,v = self.g,self.u,self.v
+        g.prepare_actions({},[])
+        g.shot_clock = g.turn*200
+        points,weights,share = g.visual_profile(u,v)
+        self.assertEqual(share,1.)
+        self.assertEqual(g.bullet_path(u,points[1])[0],(v,2))
+        # Three different draws within the same head weight. The lowest
+        # ray still hits the chest. The first body draw must stay a body hit.
+        p = weights[1]/sum(weights.values())
+        for roll in (p/6, p/2, p*5/6, p+.001):
+            g.shot_clock += 3000
+            with patch.object(g.rng,"random",side_effect=[0.,roll]):
+                self.assertTrue(g.fire_bullet(u,v,{}))
+            self.assertEqual(g.bullet_path(u,g.shot_points[-1])[0],
+                             (v,g.shot_hitgroups[-1]))
+        self.assertEqual(g.shot_hitgroups,[2,1,1,2])
+        self.assertEqual(g.shot_points[0],points[1])
+        self.assertLess(g.shot_points[1][2],g.shot_points[2][2])
+        self.assertEqual(g.shot_points[-1],points[2])
+
+    def test_uphill_samples_respect_walls_and_live_smoke(self):
+        class Plume:
+            def blocks(self,start,end):
+                return end[2] > eye[2]
+        g,u,v = self.g,self.u,self.v
+        for a,b,count in ((2,14,2), (142,6074,1), (840,3642,0)):
+            self.place(a,b)
+            start = cover.eye(g.coordinate(u))
+            feet = g.coordinate(v)
+            eye = cover.eye(feet)
+            self.assertTrue(cover.clear(start,eye))
+            self.assertEqual(len(cover.uphill_points(start,feet,())),count)
+            self.assertFalse(cover.uphill_points(start,feet,(Plume(),)))
+
+    def test_uphill_head_only_does_not_convert_occluded_body_rolls(self):
+        from unittest.mock import patch
+        self.place(19,13)
+        g,u,v = self.g,self.u,self.v
+        g.prepare_actions({},[])
+        g.shot_clock = g.turn*200
+        points,weights,share = g.visual_profile(u,v)
+        self.assertEqual(set(points),{1})
+        self.assertAlmostEqual(share,weights[1]/sum(weights.values()))
+        damage = {}
+        with patch.object(g.rng,"random",side_effect=[0.,share+.001]):
+            self.assertTrue(g.fire_bullet(u,v,damage))
+        self.assertEqual(g.shot_hitgroups,[None])
+        self.assertFalse(damage)
+
     def test_visible_impact_points_and_weapon_profile(self):
         g,u,v = self.g,self.u,self.v
         points,weights,share = g.visual_profile(u,v)

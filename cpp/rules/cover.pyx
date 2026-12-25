@@ -68,6 +68,24 @@ def damage_points(start, target, clouds):
             if clear_ray and not (clouds and obscured(origin, p, clouds))}
 
 
+def uphill_points(source, feet, clouds):
+    """Additional centre and upper samples inside the near face of the head.
+
+    Inputs are an eye position and target feet. The normal eye ray must
+    already be visible. Do not use these points to discover hidden players.
+    """
+    dx, dy = source[0]-feet[0], source[1]-feet[1]
+    distance = math.hypot(dx, dy)
+    inset = min(5 / SCALE / distance, .5) if distance else 0.
+    x, y = feet[0]+dx*inset, feet[1]+dy*inset
+    result = []
+    for height in (64, 68):
+        point = (x, y, feet[2]+height/SCALE)
+        if clear(source, point) and not (clouds and obscured(source, point, clouds)):
+            result.append(point)
+    return tuple(result)
+
+
 def aim_point(start, target, group):
     """Also available behind cover for recording a stopped bullet."""
     return _damage_silhouette(start, target)[group-1][1]
