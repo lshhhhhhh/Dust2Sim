@@ -39,6 +39,47 @@ class TimingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Clock(dict(TIMING,model="unknown"))
 
+    def test_deagle_only_scales_new_visual_acquisitions(self):
+        legacy={k:v for k,v in TIMING.items() if k!="weapon_time_scale"}
+        for gun in (None,"pistol","rifle","smg"):
+            self.assertEqual(delay(TIMING,0,750,gun),272)
+            self.assertEqual(delay(TIMING,15,750,gun),422)
+        self.assertEqual(delay(legacy,0,750,"deagle"),272)
+        self.assertEqual(delay(TIMING,0,750,"deagle"),306)
+        self.assertEqual(delay(TIMING,15,750,"deagle"),475)
+        self.assertEqual(delay(TIMING,45,2200,"deagle"),1000)
+        for bad in [None,[],{"deagle":0},{"deagle":-1},{"deagle":float("nan")},
+                    {"deagle":float("inf")},{"deagle":"1.1"}]:
+            with self.assertRaises(ValueError):
+                Clock(dict(TIMING,weapon_time_scale=bad))
+
+    def test_draw_changes_pending_deadline_but_keeps_sight_history(self):
+        frames=[sample(0),sample(25)]
+        self.assertEqual(self.state.request(frames,0,1,0,"rifle").deadline,272)
+        frames.append(sample(50))
+        q=self.state.request(frames,0,1,0,"deagle")
+        self.assertEqual((q.start,q.deadline),(0,306))
+        frames.append(sample(75))
+        self.assertEqual(self.state.request(frames,0,1,0,"rifle").deadline,272)
+        # Long sight cannot reduce the shared turn floor at the 1s cap.
+        frames=[sample(t,45,2200) for t in range(0,1001,25)]
+        q=Clock(TIMING).request(frames,0,1,0,"deagle")
+        self.assertEqual(q.deadline,1000+delay(TIMING,45,2200)-delay(TIMING,0,2200))
+
+    def test_deagle_transfer_and_reacquisition_do_not_shorten_the_wait(self):
+        frames=[sample(0)]
+        self.state.request(frames,0,2,0,"deagle")
+        self.state.mark(0,2,300,True)
+        frames.extend(sample(t) for t in range(325,401,25))
+        q=self.state.request(frames,0,1,0,"deagle")
+        self.assertEqual((q.cause,q.start,q.deadline),("switch",325,631))
+        frames.extend([sample(425,blocked=True),sample(450),sample(475)])
+        q=self.state.request(frames,0,1,0,"deagle")
+        self.assertEqual((q.cause,q.start,q.deadline),("reappear",450,756))
+        self.assertIsNone(self.state.request(frames,0,1,500,"deagle"))
+        frames.append(sample(500))
+        self.assertEqual(self.state.request(frames,0,1,500,"deagle").deadline,806)
+
     def test_first_contact_counts_prior_sight_no_double_wait(self):
         frames=[sample(t) for t in range(0,201,25)]
         focus=self.state.request(frames,0,1,0)

@@ -17,12 +17,13 @@ from scipy.spatial import cKDTree
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import cover
-from cs2_map import XYZ, world, WALK_GOAL, AIR_NEXT, smoke_landing, EDGES
+from cs2_map import MAP, XYZ, world, WALK_GOAL, AIR_NEXT, smoke_landing, EDGES
 
 XYZ_CS = np.asarray([world(p) for p in XYZ])
 GROUND = [i for i, goal in enumerate(WALK_GOAL) if i == goal and i not in AIR_NEXT]
 TREE = cKDTree(XYZ_CS[GROUND, :2])
-BAKED = set(json.loads(Path(__file__).with_name('dust2_smoke_anchors.json').read_bytes()))
+BAKED = (set(json.loads(Path(__file__).with_name('dust2_smoke_anchors.json').read_bytes()))
+         if MAP == "dust2" else set(cover.baked_nodes()))
 clear = cover.MESH.is_visible
 
 
@@ -190,9 +191,9 @@ def setup(r):
     return sorted(reached)
 
 
-def catalogue(rows):
-    names={}
-    used=set()
+def catalogue(rows, *, calls=CALLS, labels=label, initial=None, limits=None):
+    names=dict(initial or {})
+    used={(r["kind"],n,r["target"]) for r in names.values() for n in r["sources"]}
     def add(r, name, desc, count):
         # Count all real attempts for popularity, but only export smooth
         # tracks that clear the map after final node snapping.
@@ -217,14 +218,14 @@ def catalogue(rows):
                          sources=nodes,anchor=r['source'],demo=r['demo'],release=r['demo_tick'],
                          support=count,track=track)
         return True
-    for kind,limit in [('smoke',48),('fire',32),('flash',36),('he',24)]:
+    for kind,limit in (limits or [('smoke',48),('fire',32),('flash',36),('he',24)]):
         subset=[r for r in rows if r['kind']==kind and r['ticks']>=3]
         scales=np.array([100,100,42,76,76,45])
         points=np.array([np.r_[XYZ_CS[r['source']],XYZ_CS[r['target']]] for r in subset])
         tree=cKDTree(points/scales)
         support=tree.query_ball_point(points/scales,1.20,return_length=True)
         selected=set()
-        for name,desc,origin,target in CALLS:
+        for name,desc,origin,target in calls:
             if not name.endswith('_'+kind.upper()):
                 continue
             d1=np.linalg.norm(points[:,:3]-origin,axis=1)
@@ -242,7 +243,7 @@ def catalogue(rows):
             if count>=limit:break
             if i in selected or support[i]<3:continue
             r=subset[i]
-            desc=label(r['source'])+' → '+label(r['target'])+dict(he='雷',smoke='烟',fire='火',flash='闪')[kind]
+            desc=labels(r['source'])+' → '+labels(r['target'])+dict(he='雷',smoke='烟',fire='火',flash='闪')[kind]
             if add(r,f"{kind.upper()}_{r['source']}_{r['target']}",desc,int(support[i])):
                 count+=1
                 selected.update(tree.query_ball_point(points[i]/scales,2.1))
@@ -250,6 +251,8 @@ def catalogue(rows):
 
 
 if __name__=='__main__':
+    if MAP != "dust2":
+        raise SystemExit("For Inferno, run build_inferno_utility.py instead.")
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder',type=Path)
     parser.add_argument('output',type=Path)

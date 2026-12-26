@@ -6,6 +6,9 @@
     0.454778821999699,
     0.4143835910562345
   ],
+  "weapon_time_scale": {
+    "deagle": 1.126078
+  },
   "horizon": 1000,
   "apply_profile": true,
   "residual": [

@@ -1,0 +1,15 @@
+{
+  "c4-health.bin.gz": "f7aafd569b02bf2f5dbf63c52a908fde5178febe7f78f84b6a6121ff55f4d621",
+  "de_inferno.mesh": "baaadf31f928e191c613ba37af58f2af6a0fb2e0dbc549dd531763bc4ccf62a9",
+  "exposure.bin.gz": "ef753aac3f254294523beb96049443a87f6eac914708e6c0c730f8d94ed7cc14",
+  "flat-tiles.bin.gz": "7cc82b5d77e5f1bd7a459270b3e52bfc21de8119511b1cc487b212648ef4b4ff",
+  "lateral-heights.bin.gz": "5694bb92862d2b15938846344c19d02fcb320bba9a579594a08466c29fc08c39",
+  "navigation-inferno.json": "a1d758c901aaa2da0a9d1f298b1eb19bc2c3b866b14f3e0abd235514d4b4c7cc",
+  "navigation.json": "53dca8364f4c04767a7a9e8f52a80a395c9b6fdb8aac39ba6a20478a72a4e53c",
+  "ramp-creases.bin.gz": "dbecd33d77a1af308c3dd6e4c42730f277b676590c5fb578e7bc1d3534777d90",
+  "ramp-edges.bin.gz": "06515351266d1fe285a69eeaab0b49de0dd563c86aab776faa3266f937851c2d",
+  "ramp-tiles.bin.gz": "6abbb3296e43ea8894adc89539e5ad46b14acd2f6f513e443e912f559d7e604b",
+  "seams.json": "41e9d457823e1aa6becc841ddbaf09b5fc45f567bb3560bc2df12dd60c3375e7",
+  "shot_clearance.bin.gz": "281c1f2629f6487a9920dd4e025229236748f8caf107e42942ab0ef18135dda0",
+  "visibility.bin.gz": "cc669063e861f03999065642b7272804540c776513fce00c81b4e5d04b4bf6cf"
+}

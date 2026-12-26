@@ -16,16 +16,19 @@ class Focus:
     last: int
     cause: str
     fired: bool = False
+    gun: str = None
+    turn_floor: int = 0
 
 
-def delay(config,gap,distance):
+def delay(config,gap,distance,gun=None):
     """Median first-action time. Stay within the observed one-second window."""
     if config["model"]=="fixed":
         z=config["params"][0]
     else:
         b,x,y,i=config["params"]
         z=mech.acquisition(gap,distance,b,x,y,i)
-    return min(config["horizon"],round(250.*math.exp(z)))
+    scale=config.get("weapon_time_scale",{}).get(gun,1.)
+    return min(config["horizon"],round(250.*math.exp(z)*scale))
 
 
 def sight(frame,actor,target):
@@ -41,15 +44,19 @@ def sight(frame,actor,target):
 
 class Clock:
     def __init__(self,config):
+        scales=config.get("weapon_time_scale",{})
         if (config["model"] not in ("fixed","interaction") or config["horizon"]!=1000 or
             len(config["params"])!=(1 if config["model"]=="fixed" else 4) or
             not all(math.isfinite(x) for x in config["params"]) or
+            not isinstance(scales,dict) or
+            any(not isinstance(k,str) or type(v) not in (int,float) or not math.isfinite(v) or v<=0
+                for k,v in scales.items()) or
             min(config["params"][1:],default=0)<0):
             raise ValueError("Unsupported Dust2Sim acquisition timing")
         self.config=config
         self.focus={}
 
-    def request(self,frames,actor,target,blind_end):
+    def request(self,frames,actor,target,blind_end,gun=None):
         """Read the contiguous past on demand. Never arm all opponents in parallel."""
         now=frames[-1][0]
         new=sight(frames[-1],actor,target)
@@ -75,17 +82,26 @@ class Clock:
                 break
             anchor=old
         if same and contiguous and previous>=blind_end and previous>=now-self.config["horizon"]:
+            # Drawing another weapon does not erase time already spent aiming.
+            # Once fired, an uninterrupted lock needs no more acquisition.
+            if not prev.fired and prev.gun!=gun:
+                prev.deadline=max(prev.turn_floor,prev.start+delay(self.config,prev.gap,prev.distance,gun))
+                prev.gun=gun
             prev.last=now
             return prev
         stamp,gap,dist=anchor
-        ready=stamp+delay(self.config,gap,dist)
+        ready=stamp+delay(self.config,gap,dist,gun)
+        turn_floor=0
         # If an off-centre contact was visible for a long time before it
         # was selected, prior sight cannot pay for a turn that has not begun.
         if stamp<now:
             _,curr,d=new
-            ready=max(ready,now+delay(self.config,curr,d)-delay(self.config,0.,d))
+            # The minimum turn itself is shared. Subtracting two weapon-scaled
+            # times after the horizon cap could make a slower weapon turn faster.
+            turn_floor=now+delay(self.config,curr,d)-delay(self.config,0.,d)
+            ready=max(ready,turn_floor)
         cause="reappear" if same else ("switch" if prev and previous>=now-2000 else "fresh")
-        focus=Focus(target,stamp,gap,dist,ready,now,cause)
+        focus=Focus(target,stamp,gap,dist,ready,now,cause,gun=gun,turn_floor=turn_floor)
         self.focus[actor]=focus
         return focus
 

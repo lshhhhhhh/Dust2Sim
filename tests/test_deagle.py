@@ -118,6 +118,18 @@ class DeagleTests(unittest.TestCase):
             self.assertLess(delta(600)[axis], delta(2000)[axis])
         self.assertEqual(ledger.read((4,"deagle"), name, 250), (0.,0.))
 
+    def test_first_shot_deadline_reaches_the_live_round(self):
+        for gun,expected in (("pistol",313),("deagle",352)):
+            game, u, _ = encounter()
+            if gun=="deagle":
+                equip_sidearm(u,gun)
+            start = game.turn * 200
+            with patch.object(game.rng, "random", return_value=.999999):
+                self.assertFalse(game.step({0:dict(action=["shoot",5])})["shot_offsets_ms"])
+                frame=game.step({0:dict(action=["shoot",5])})
+            self.assertEqual(frame["shot_offsets_ms"], [expected-200])
+            self.assertEqual(game.aim_clock.focus[0].deadline, start+expected)
+
     def test_seven_shots_across_ticks_and_reload(self):
         game, u, _ = encounter()
         equip_sidearm(u, "deagle")

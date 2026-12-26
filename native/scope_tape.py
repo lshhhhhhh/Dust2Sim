@@ -8,6 +8,8 @@ def uses_auto_zoom(header):
     if header.get("rules_revision") in ("1.1.4-recovery-index", "1.1.7-dev.1"):
         return True
     parts = str(header.get("rules_revision", "")).split(".")
+    if len(parts) == 4 and parts[3].startswith("dev") and parts[3][3:].isdecimal():
+        parts = parts[:3]
     return (len(parts) == 3 and all(p.isdecimal() for p in parts)
             and tuple(map(int, parts)) >= (1, 1, 3))
 

@@ -4,6 +4,8 @@ import unittest
 from unittest.mock import patch
 
 import cover
+import league
+from bodies import bullet_entry, box_entry
 from game import SMOKE_TICKS
 from league import DEFUSE_SOUND_TICKS, SCALE, bearing, smoke_sound_chance
 from locomotion import Rail
@@ -46,34 +48,35 @@ class SmokeDefuseTests(unittest.TestCase):
         for d, expected in [(0,25),(100,22.5),(200,20),(400,15),(600,10),(800,5),(950,5)]:
             self.assertAlmostEqual(smoke_sound_chance(d)*100, expected)
         board = defuse(SITE)[0].header()["hearing"]
+        self.assertEqual(board["smoke_spread"],"sound_spray_v2")
+        self.assertEqual(board["smoke_hit_pct"],"legacy_distance_hint")
         self.assertEqual(board["defuse_sound_ticks"], 20)
         self.assertEqual(board["smoke_hit_cap_pct"], 25)
         self.assertEqual(board["smoke_hit_floor_pct"], 5)
         self.assertEqual(board["smoke_hit_range_cs"], 800)
 
-    def test_single_roll_for_every_gun_and_smoke_location(self):
+    def test_sound_hint_never_rolls_a_hit_or_changes_the_real_ray(self):
         for cloud in (SHOOTER, MIDDLE, SITE):
             for gun in ("pistol", "deagle", "smg", "rifle", "awp"):
-                for delta in (-.00001, .00001):
-                    with self.subTest(cloud=cloud, gun=gun, delta=delta):
-                        g, u, v = defuse(cloud, gun)
-                        self.assertFalse(g.sees_player(u,v))
+                with self.subTest(cloud=cloud, gun=gun):
+                    results = []
+                    for hint in (0., 1.):
+                        g,u,v = defuse(cloud,gun)
                         state = g.rng.getstate()
                         c = contact(g)
-                        self.assertEqual((c["source"], c["exposure"]), ("defuse_sound", 0))
-                        dist = math.dist(g.coordinate(u), XYZ[SITE])*SCALE
-                        p = .25 - dist/4000
-                        self.assertGreater(p, .05)
-                        self.assertEqual(c["hit_pct"], round(100*p))
-                        self.assertEqual(g.heard_defuses(u)[0]["hit_pct"], c["hit_pct"])
-                        self.assertEqual(g.rng.getstate(), state)
-                        with patch.object(type(g), "_body_chance", side_effect=AssertionError("visual reroll")), \
-                                patch.object(g.rng, "random", return_value=p+delta):
-                            frame = g.step({0: dict(action=["shoot", 5]), 5: dict(action=["use"])})
-                        self.assertTrue(frame["shots"])
-                        self.assertEqual(frame["shots"][0][4], delta<0)
-                        self.assertEqual(v["hp"]<100, delta<0)
-                        self.assertLess(u["ammo"][gun], 5)
+                        self.assertEqual((c["source"],c["exposure"]),("defuse_sound",0))
+                        self.assertEqual(c["hit_pct"],g.heard_defuses(u)[0]["hit_pct"])
+                        self.assertEqual(g.rng.getstate(),state)
+                        self.assertFalse(g.sound_sprays)
+                        with patch.object(league,"smoke_sound_chance",return_value=hint), \
+                             patch.object(type(g),"_body_chance",side_effect=AssertionError("visual reroll")), \
+                             patch.object(g.rng,"random",side_effect=AssertionError("hit lottery")):
+                            f=g.step({0:dict(action=["shoot",5]),5:dict(action=["use"])})
+                        self.assertTrue(f["shots"])
+                        self.assertEqual(len(f["smoke_axes"]),len(f["shots"]))
+                        self.assertLess(u["ammo"][gun],5)
+                        results.append((f["shot_points"],f["smoke_axes"],f["shots"],v["hp"]))
+                    self.assertEqual(*results)
 
     def test_visible_shoulder_uses_visual_aim_even_during_tap(self):
         # This cloud covers the tap, but one of the four samples is visible.
@@ -123,19 +126,43 @@ class SmokeDefuseTests(unittest.TestCase):
         self.assertIsNone(contact(g))
         self.assertFalse(g.step({0: dict(action=["shoot", 5])})["shots"])
 
-    def test_sound_ray_cannot_bypass_curve_via_a_visible_body(self):
-        for roll in (.01,.26):
-            g,u,v=defuse(SITE)
-            place(g,6,1828)
-            self.assertTrue(g.sees_player(u,g.units[6]))
-            self.assertEqual([p["id"] for p in g.shot_line(u,v,sound_node=SITE)], [6,5])
-            with patch.object(g.rng, "random", return_value=roll):
-                f=g.step({0:dict(action=["shoot",5])})
-            self.assertEqual(f["shots"][0][4],roll<.25)
-            self.assertEqual(f["shots"][0][1],6)
-            self.assertEqual(g.units[6]["hp"]<100,roll<.25)
-            if roll>.25:
-                self.assertFalse(f["penetrations"])
+    def test_sound_ray_uses_the_same_spread_with_a_visible_body_in_front(self):
+        g,u,v=defuse(SITE)
+        control,_,_=defuse(SITE)
+        place(g,6,1828)
+        self.assertTrue(g.sees_player(u,g.units[6]))
+        self.assertEqual([p["id"] for p in g.shot_line(u,v,sound_node=SITE)], [6,5])
+        u["ammo"]["rifle"]=control.units[0]["ammo"]["rifle"]=1
+        f=g.step({0:dict(action=["shoot",5])})
+        clear=control.step({0:dict(action=["shoot",5])})
+        self.assertEqual(f["shot_points"],clear["shot_points"])
+        self.assertEqual(f["smoke_axes"],clear["smoke_axes"])
+        self.assertEqual(g.units[6]["hp"]<100, f["shots"][0][4] and f["shots"][0][1]==6)
+
+    def test_individual_parts_survive_penetration_and_killfeed(self):
+        g,u,v=defuse(SITE)
+        place(g,6,1828)
+        g.units[6]["hp"]=v["hp"]=1
+        x,y,h=XYZ[SITE]
+        end=(x,y,h+45/SCALE)
+        with patch.object(league,"smoke_shot_point",return_value=(end,end)):
+            f=g.step({0:dict(action=["shoot",5])})
+        self.assertEqual(f["shot_hitgroups"],[1])
+        self.assertEqual([(a["target"],a["hitgroup"]) for a in f["penetrations"][0]["hits"]],[(6,1),(5,2)])
+        self.assertEqual([(k["victim"],k["headshot"]) for k in f["killfeed"]],[(6,True),(5,False)])
+
+    def test_missed_tap_can_still_hit_a_bystander(self):
+        g,u,v=defuse(SITE)
+        place(g,1,1828)
+        u["ammo"]["rifle"]=1
+        x,y,h=XYZ[SITE]
+        end=(x+20/SCALE,y,h+35/SCALE)
+        with patch.object(league,"smoke_shot_point",return_value=(end,end)):
+            f=g.step({0:dict(action=["shoot",5])})
+        self.assertEqual(v["hp"],100)
+        self.assertEqual(f["shots"][0][1],1)
+        self.assertLess(g.units[1]["hp"],100)
+        self.assertEqual(f["friendly_fire"][0]["aimed_at"],5)
 
     def test_sound_stays_at_tap_when_ct_moves(self):
         g, u, v = defuse(SHOOTER)
@@ -163,7 +190,112 @@ class SmokeDefuseTests(unittest.TestCase):
         self.assertEqual(len(points),30)
         self.assertEqual(u["ammo"]["rifle"],0)
         self.assertEqual(v["hp"],100)
-        self.assertTrue(all(math.dist(p, cover.eye(XYZ[SITE]))<1e-5 for p in points))
+        self.assertEqual(len(set(map(tuple,points))),30)
+        self.assertEqual(len(g.sound_sprays),1)
+        self.assertEqual(next(iter(g.sound_sprays.values())).count,30)
+        self.assertTrue(all(math.isfinite(a) for p in points for a in p))
+
+    def test_773_glancing_line_does_not_touch_the_standing_body(self):
+        start=(0.,0.,60/SCALE)
+        direction=league._ray(start,(-195.98/SCALE,-374.8511/SCALE,88/SCALE))
+        feet=(0.,-32/SCALE,0.)
+        self.assertIsNotNone(box_entry(start,direction,(-16/SCALE,-48/SCALE,0.),
+                                        (16/SCALE,-16/SCALE,72/SCALE),math.inf))
+        self.assertIsNone(bullet_entry(start,direction,feet))
+
+    def test_first_shot_lateral_falloff_and_distance(self):
+        from sound_spray import SoundSpray
+        start=(0.,0.,60/SCALE)
+        rates=[]
+        for d in (100,400,800):
+            tap=(d/SCALE,0.,0.)
+            counts=[0,0,0]
+            for seed in range(2000):
+                spray=SoundSpray(seed,start,tap)
+                axis,p=spray.shoot(start,"rifle",0,0,100)
+                ray=league._ray(start,p)
+                for j,offset in enumerate((0,24,64)):
+                    body=(tap[0],offset/SCALE,0.)
+                    counts[j]+=int(bullet_entry(start,ray,body) is not None)
+            self.assertGreater(counts[0],counts[1])
+            self.assertGreater(counts[1],counts[2])
+            rates.append(counts[0])
+        self.assertGreater(rates[0],rates[1])
+        self.assertGreater(rates[1],rates[2])
+
+    def test_motion_is_continuous_and_recovery_does_not_reset_the_tap(self):
+        from sound_spray import SoundSpray
+        from statistics import median
+        start,tap=(0.,0.,60/SCALE),(400/SCALE,0.,0.)
+        delta=[]
+        for seed in range(128):
+            spray=SoundSpray(seed,start,tap)
+            fixed=spray.anchor
+            seq=[spray.shoot(start,"rifle",0,100*i,100,i) for i in range(20)]
+            angles=[math.degrees(math.atan2(a[1],a[0])) for a,_ in seq]
+            delta.extend(abs(x-y) for x,y in zip(angles,angles[1:]))
+            self.assertTrue(all(a!=b for a,b in seq))
+            axis,_=spray.shoot(start,"rifle",0,3000,100,0)
+            self.assertEqual(axis,seq[0][0])
+            self.assertEqual(fixed,spray.anchor)
+        self.assertLess(max(delta),5)
+        self.assertTrue(.1<median(delta)<1.8)
+
+    def test_a_feint_never_modifies_pre_spread_aim_or_rays(self):
+        pairs=[]
+        for moved in (False,True):
+            g,u,v=defuse(SHOOTER)
+            if moved:
+                place(g,5,1655)
+            f=g.step({0:dict(action=["shoot",5])})
+            pairs.append((f["smoke_axes"],f["shot_points"]))
+        self.assertEqual(*pairs)
+
+    def test_shot_clock_includes_both_bullets_and_uses_existing_recovery(self):
+        from sound_spray import SoundSpray
+        g,u,v=defuse(SHOOTER)
+        start=cover.eye(g.coordinate(u))
+        base=g.turn*200
+        # A fresh AK uses the same remembered cue for two shots 100 ms apart.
+        f=g.step({0:dict(action=["shoot",5])})
+        self.assertEqual(f["shot_offsets_ms"],[0,100])
+        key=next(iter(g.sound_sprays))
+        reference=SoundSpray(f"cs2sim-sound:{g.sound_seed}:{key}",start,XYZ[SITE])
+        for j in range(2):
+            axis,point=reference.shoot(start,"rifle",0,base+j*100,100,j)
+            self.assertEqual(f["shot_points"][j],point)
+            self.assertEqual(f["smoke_axes"][j],axis)
+        self.assertEqual(g.sound_sprays[key].last_ms,base+100)
+
+    def test_return_to_visible_aim_stops_using_spray(self):
+        g,u,v=defuse(SHOOTER)
+        u["ammo"]["rifle"]=1
+        first=g.step({0:dict(action=["shoot",5])})
+        self.assertTrue(first.get("smoke_axes"))
+        g.smoke.clear()
+        v["hp"]=100
+        u["ammo"]["rifle"]=1
+        for _ in range(5):
+            f=g.step({0:dict(action=["shoot",5])})
+            if f["shots"]:
+                break
+        self.assertTrue(f["shots"])
+        self.assertNotIn("smoke_axes",f)
+
+    def test_new_tap_relocalizes_and_expiry_discards_state(self):
+        g,u,v=defuse(SITE)
+        u["ammo"]["rifle"]=1
+        g.step({0:dict(action=["shoot",5])})
+        initial=next(iter(g.sound_sprays.values())).anchor
+        v["hp"]=100
+        g.step({5:dict(action=["use"])})
+        u["ammo"]["rifle"]=1
+        g.step({0:dict(action=["shoot",5])})
+        self.assertEqual(len(g.sound_sprays),2)
+        self.assertNotEqual(initial,list(g.sound_sprays.values())[-1].anchor)
+        for _ in range(DEFUSE_SOUND_TICKS):
+            g.step({})
+        self.assertEqual(g.sound_sprays,{})
 
     def test_approach_updates_distance_and_smoke_alone_never_grants_target(self):
         g,u,v=defuse(SITE)

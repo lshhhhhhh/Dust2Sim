@@ -30,7 +30,12 @@ def eye(p):
 
 @lru_cache(maxsize=65536)
 def clear(a, b):
-    return a == b or MESH.is_visible(world(a), world(b))
+    if a == b:
+        return True
+    # A ray grazing a shared triangle edge can round differently in reverse.
+    # Only accept an unobstructed segment if both endpoint orders agree.
+    start, end = world(a), world(b)
+    return MESH.is_visible(start, end) and MESH.is_visible(end, start)
 
 
 @lru_cache(maxsize=65536)

@@ -2,9 +2,11 @@
 
 [简体中文](README.md) | **English**
 
-CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Python, pit two teams against each other on Dust II, and save the shots, grenades, economy and team radio to a JSON replay. You can then pick a round and record it as a SourceTV demo (`.dem`) to watch in Counter-Strike 2.
+CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Python, pit two teams against each other on Dust II or Inferno, and save the shots, grenades, economy and team radio to a JSON replay. You can then pick a round and record it as a SourceTV demo (`.dem`) to watch in Counter-Strike 2.
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins. A 12–12 score ends in a draw by default. Add `--overtime 4` to play up to four MR3 periods.
+
+**2.3.0.dev1** Dust II and Inferno now use the same referee, including shooting, cover, sound-guided sprays and grenade flight validation. Dust II remains the default. [Inferno setup and cross-map checks](docs/inferno.md)
 
 **2.2.0** Dust II has 140 throws sampled from match demos. Short direct throws check the map along the flight arc. Long and banked throws require a recorded setup. Read targets from the opening board and stay in position until release. [Lineups and migration](docs/utility.md)
 
@@ -46,16 +48,16 @@ This release includes the visibility, smoke and single-player defuse changes fro
 
 ## Run your first round
 
-Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. Put the matching Windows x64 wheel in the project root before running these commands. Recording a DEM also requires a local CS2 server.
+Download and unpack the source from [Dust2Sim](https://github.com/lshhhhhhh/Dust2Sim) or clone the repository. To reproduce a particular match, check the replay's `rules_revision` against the [version history](docs/versions.md). Open Windows PowerShell in the project root and use 64-bit Python 3.12. The development build requires a C++17 compiler. Recording a DEM also requires a local CS2 server.
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.1.3-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install .
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```
 
-To build locally, replace the install command with `python -m pip install .` using your virtual environment and a C++17 compiler. Keep the installed engine and source versions in sync. [Build and verification guide in Chinese](cpp/README.md)
+If you already have the matching Windows wheel, replace `.` in the second command with its path. Keep the installed engine and source versions in sync. [Build and verification guide in Chinese](cpp/README.md)
 
 The installer downloads about 67 MB of [Dust2Sim tables](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip) and [AWPy geometry](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip), verifies the files and installs them in `dust2/`. You can then train offline. If you downloaded both ZIPs manually, use `.venv\Scripts\python tools/import_map.py --archives Dust2Sim-1.0.0-tables.zip geometry.zip` instead of the download command. [Other map setup options in Chinese](docs/map-data.md)
 

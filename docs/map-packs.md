@@ -13,7 +13,7 @@ python dust2sim.py scrim --lineup @lineup --rounds 1 --seed 100 --replay out/leg
 
 ## 选择地图
 
-每个裁判进程只装载一张地图。命令行 `--map` 优先，其次是 `CS2SIM_MAP` 和旧变量 `DUST2SIM_MAP`。支持 `dust2` 和 `de_dust2` 两种写法。`--strict` 启动的十个选手进程会继承主裁判选中的地图。
+每个裁判进程只装载一张地图。命令行 `--map` 优先，其次是 `CS2SIM_MAP` 和旧变量 `DUST2SIM_MAP`。支持 `dust2` 和 `inferno`，均可添加 `de_` 前缀。安装地图包见[沙二](map-data.md)和[炼狱小镇](inferno.md)。`--strict` 启动的十个选手进程会继承主裁判选中的地图。
 
 在 Python 中，先选择地图，再导入会读取地图的模块。
 

@@ -2,9 +2,11 @@
 
 **简体中文** | [English](README.en.md)
 
-CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写一名选手，让两支队伍在 Dust II 上交手，把逐发命中、投掷物、经济和队内通信保存为 JSON，再把其中一局录成能在 CS2 里观看的 SourceTV 录像（`.dem`）。
+CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写一名选手，让两支队伍在 Dust II 或 Inferno 上交手，把逐发命中、投掷物、经济和队内通信保存为 JSON，再把其中一局录成能在 CS2 里观看的 SourceTV 录像（`.dem`）。
 
 每名选手每 200 毫秒做一次决策。常规赛采用 MR12，第 12 局后换边，先拿 13 分获胜。12 比 12 默认平局，可加 `--overtime 4` 最多打四轮 MR3 加时。
+
+**2.3.0.dev1**　Dust II 与 Inferno 共用一套裁判。两张图都使用同一套枪械、掩体、听声扫射和投掷校验规则。默认仍为沙二。[安装 Inferno 与核验两张地图](docs/inferno.md)
 
 **2.2.0** 沙二提供 140 条来自比赛录像的预制投掷。短距离直投会检查墙体和屋顶，远投与反弹需要在指定位置出手。旧脚本应从首拍读取目标，在离手前保持站位。[查看路线和迁移说明](docs/utility.md)
 
@@ -46,16 +48,16 @@ CS2Sim 是 AI CS Major 使用的 5v5 对抗模拟器。你可以用 Python 写�
 
 ## 跑第一局
 
-从 [Dust2Sim 仓库](https://github.com/lshhhhhhh/Dust2Sim) 下载源码并解压，或克隆本仓库。需要复现指定比赛时，请按回放里的 `rules_revision` 选择[相应版本](docs/versions.md)。以下步骤适用于 Windows x64 和 CPython 3.12。把同版本的 Windows wheel 放在项目根目录，打开 PowerShell 运行以下命令。录制 DEM 时才需要 CS2 专服。
+从 [Dust2Sim 仓库](https://github.com/lshhhhhhh/Dust2Sim) 下载源码并解压，或克隆本仓库。需要复现指定比赛时，请按回放里的 `rules_revision` 选择[相应版本](docs/versions.md)。以下步骤适用于 Windows x64 和 CPython 3.12。开发版需要支持 C++17 的编译器，安装后打开 PowerShell 运行以下命令。录制 DEM 时才需要 CS2 专服。
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install ./dust2sim_engine-2.1.3-cp312-cp312-win_amd64.whl
+.venv\Scripts\python -m pip install .
 .venv\Scripts\python tools/import_map.py --download
 .venv\Scripts\python cs2sim.py scrim --map dust2 --seed 100 --rounds 1 --replay out/match.json
 ```
 
-若需自行编译，请准备 C++17 编译器，并用虚拟环境中的 Python 执行 `python -m pip install .`，替换第二条命令。更换源码版本时请同步更换裁判扩展。[编译步骤和验证方法](cpp/README.md)
+如果已有对应版本的 Windows wheel，可以把第二条命令中的 `.` 换成 wheel 文件路径。更换源码版本时请同步更换裁判扩展。[编译步骤和验证方法](cpp/README.md)
 
 首次安装会下载约 67 MB 的[模拟器数据表](https://github.com/lshhhhhhh/Dust2Sim/releases/download/v1.0.0/Dust2Sim-1.0.0-tables.zip)和 [AWPy 地图几何数据](https://github.com/pnxenopoulos/awpy-data/releases/download/2000950/geometry.zip)，校验后安装到 `dust2/`。以后可以离线训练。[手动下载与导入](docs/map-data.md)
 

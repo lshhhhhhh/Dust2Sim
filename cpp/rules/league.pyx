@@ -5,6 +5,7 @@ import heapq
 import cover
 import c4_blast
 import weapon_loot
+from sound_spray import SoundSpray
 from team_buy import BUY_TICKS, TRANSFERABLE, shop_tick
 import lateral
 from cs2_map import PACK, EDGES, WALK_GOAL, SCALE
@@ -12,7 +13,7 @@ from _dust2sim_physics import __version__ as RULES_REVISION
 import random
 from collections import Counter, defaultdict
 from functools import lru_cache
-from bodies import EYE, HEIGHT, RADIUS, WIDTH, box_entry, bullet_entry
+from bodies import EYE, HEIGHT, RADIUS, WIDTH, bullet_entry
 
 from locomotion import GroundGame, Rail, RUN_SPEED, KNIFE_SPEED, STEP_MS, WALK_RATIO
 from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
@@ -92,9 +93,20 @@ SMOKE_SOUND_RANGE = 800.  # CS units, independent of the listener's current hear
 
 
 def smoke_sound_chance(distance_cs):
-    """Final probability per blind bullet at the remembered defuse position."""
+    """Legacy distance hint for scripts only. Never used to resolve a sound shot."""
     fraction = min(1., max(0., distance_cs / SMOKE_SOUND_RANGE))
     return SMOKE_SOUND_HIT_CAP - (SMOKE_SOUND_HIT_CAP - SMOKE_SOUND_HIT_FLOOR) * fraction
+
+
+def _ray(start, end):
+    length = math.dist(start, end)
+    if not length:
+        return None
+    return tuple((b-a)/length for a,b in zip(start,end))
+
+
+def smoke_shot_point(spray, start, gun, side, ms, cycle, recovery):
+    return spray.shoot(start,gun,side,ms,cycle,recovery)
 
 
 PLAYER_RADIUS = RADIUS
@@ -113,13 +125,6 @@ def bearing(source, target):
 
 def delta_angle(target, current):
     return (target-current+180) % 360-180
-
-
-def _ray(start, end):
-    length = math.dist(start, end)
-    if not length:
-        return None
-    return tuple((b-a)/length for a,b in zip(start,end))
 
 
 def in_view(start, yaw, point):
@@ -294,6 +299,10 @@ class LeagueGame(GroundGame, Game):
         # Assign the objective independently of the random stream used for shots.
         self.c4_carrier = random.Random(f"dust-c4:{seed}").randrange(5)
         self.fire_order_rng = random.Random(f"dust-fire-order:{seed}")
+        self.sound_seed = seed
+        self.sound_sprays = {}
+        self.smoke_axes = []
+        self.shot_clock = 0
         self.dropped_c4 = None
         self.c4_damage = []
         self.last_dropper = None
@@ -371,7 +380,8 @@ class LeagueGame(GroundGame, Game):
                     hearing=dict(defuse_radius=FOOTSTEP_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS,
                                  smoke_hit_cap_pct=100*SMOKE_SOUND_HIT_CAP,
                                  smoke_hit_floor_pct=100*SMOKE_SOUND_HIT_FLOOR,
-                                 smoke_hit_range_cs=SMOKE_SOUND_RANGE),
+                                 smoke_hit_range_cs=SMOKE_SOUND_RANGE,
+                                 smoke_spread="sound_spray_v2", smoke_hit_pct="legacy_distance_hint"),
                     movement=dict(lateral=dict(units="CS2",directions=16,sample_spacing=lateral.SPACING,
                                                max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
                                   knife_speed_ups=KNIFE_SPEED,
@@ -852,6 +862,7 @@ class LeagueGame(GroundGame, Game):
         self.shot_hitgroups = []
         self.shot_floor = []
         self.shot_points = []
+        self.smoke_axes = []
         self.shot_motion = []
         self.shot_health = []
         self.flash_events = []
@@ -1024,12 +1035,14 @@ class LeagueGame(GroundGame, Game):
             return cover.clear(cover.eye(self.coordinate(u)),cover.eye(XYZ[node]))
         return static_visible(u["pos"],node)
 
+    def sound_obscured(self, u, point):
+        return bool(self.smoke) and cover.obscured(cover.eye(self.coordinate(u)),
+                                                  cover.eye(point),self.optical_smoke())
+
     def smoke_sound_probability(self, u, point):
-        """Use only the remembered position. A visible target takes the normal visual path."""
-        if self.smoke:
-            start = self.coordinate(u)
-            if cover.obscured(cover.eye(start), cover.eye(point), self.optical_smoke()):
-                return smoke_sound_chance(math.dist(start, point) * SCALE)
+        """Backward compatible observation only, independent of hidden movement."""
+        if self.sound_obscured(u, point):
+            return smoke_sound_chance(math.dist(self.coordinate(u), point) * SCALE)
         return None
 
     def heard_defuses(self, listener):
@@ -1060,31 +1073,15 @@ class LeagueGame(GroundGame, Game):
         return self.shot_aim(u,v) is not None
 
     def shot_line(self, u, target, *, sound_node=None):
-        """Intersect standing hulls, in entry order, up to the first map obstruction."""
-        start = cover.eye(self.coordinate(u))
+        """Unscattered centre line for queries. Never draw random numbers."""
         if sound_node is None:
             points = self.player_points(u,target)
             if not points:
                 return []
-            return [body for body,_ in self.bullet_path(u,points[0])]
-        # The public audible-tap rule keeps its fixed ray and standing hull.
-        end = cover.eye(XYZ[sound_node])
-        length = math.dist(start,end)
-        if not length:
-            return []
-        direction = tuple((b-a)/length for a,b in zip(start,end))
-        entries = []
-        for body in self.units:
-            if not body["hp"] or body is u:
-                continue
-            x,y,z = self.coordinate(body)
-            entry = box_entry(start,direction,(x-RADIUS,y-RADIUS,z),(x+RADIUS,y+RADIUS,z+HEIGHT),math.inf)
-            if entry is None:
-                continue
-            point = tuple(a+d*(entry+1e-6) for a,d in zip(start,direction))
-            if cover.clear(start,point):
-                entries.append((entry,body["id"]))
-        return [self.units[i] for _,i in sorted(entries)]
+            end = points[0]
+        else:
+            end = cover.eye(XYZ[sound_node])
+        return [body for body,_ in self.bullet_path(u,end)]
 
     def bullet_path(self, u, end, *, stopped_at=None):
         """Actual 3D ray, sorted by first body entry. Smoke is not solid."""
@@ -1134,7 +1131,7 @@ class LeagueGame(GroundGame, Game):
             at = max(begin, self.next_shot_ms[uid]-base, align)
             if (hasattr(self,"aim_clock") and actor["side"]!=opponent["side"]
                     and actor["gun"]!="awp" and self.sees_player(actor,opponent)):
-                state=self.aim_clock.request(self.view_samples,uid,target,actor["blind_until"]*TICK_MS)
+                state=self.aim_clock.request(self.view_samples,uid,target,actor["blind_until"]*TICK_MS,actor["gun"])
                 if state is None:
                     continue
                 at=max(at,state.deadline-base)
@@ -1158,6 +1155,7 @@ class LeagueGame(GroundGame, Game):
                 actor, opponent = self.units[uid], self.units[target]
                 if not actor["hp"] or not opponent["hp"]:
                     continue
+                self.shot_clock = base+offset
                 self.sample_motion(offset)
                 damage = {}
                 if not self.fire_bullet(actor, opponent, damage, steadiness=steadiness):
@@ -1238,6 +1236,7 @@ class LeagueGame(GroundGame, Game):
             sound_node = self.shot_aim(u,v)
             if sound_node is None:
                 return
+        axis = None
         stopped_at = None
         if sound_node is None:
             point = self.player_points(u,v)[0]
@@ -1252,36 +1251,46 @@ class LeagueGame(GroundGame, Game):
                 if point is None:
                     point = cover.aim_point(tuple(self.coordinate(u)),tuple(self.coordinate(v)),group)
                     stopped_at = v
-            line = self.bullet_path(u,point,stopped_at=stopped_at)[:weapon.max_bodies]
-            hit = hit and bool(line)
         else:
-            # Hearing alone never reveals the player's current location or
-            # samples the visual model through smoke. Keep the distance roll.
-            point = cover.eye(XYZ[sound_node])
-            bodies = self.shot_line(u,v,sound_node=sound_node)[:weapon.max_bodies]
-            hit, group = False, None
-            if bodies:
-                chance = self.smoke_sound_probability(u, XYZ[sound_node])
-                if chance is None:
-                    chance = self.body_chance(u, bodies[0], steadiness, ignore_smoke=True)
-                hit = self.rng.random() < chance
-                if hit:
-                    locations = self.shot_locations(u,bodies[0],ignore_smoke=True)
-                    group = self.rng.choices(tuple(locations),weights=tuple(locations.values()))[0]
-            line = [(body,group) for body in bodies]
-        u["ammo"][gun]-=1
+            tap = XYZ[sound_node]
+            if not self.sound_obscured(u,tap):
+                point = cover.eye(tap)
+            else:
+                start = cover.eye(self.coordinate(u))
+                until = self.defuse_sounds[uid][v["id"]][1]
+                key = (uid,v["id"],sound_node,until)
+                if key not in self.sound_sprays:
+                    self.sound_sprays[key] = SoundSpray(f"cs2sim-sound:{self.sound_seed}:{key}",start,tap)
+                side = weapon_side(u)
+                index = self.recovery_state(u)[0] if hasattr(self,"recovery_state") else None
+                axis,point = smoke_shot_point(self.sound_sprays[key],start,gun,side,
+                    max(self.turn*TICK_MS,self.shot_clock),weapon.cycle_ms[side],index)
+        line = self.bullet_path(u,point,stopped_at=stopped_at)[:weapon.max_bodies]
         first = line[0][0] if line else None
+        if sound_node is None:
+            hit = hit and bool(line)
+        elif first and axis is None:
+            # A cleared tap may be empty with another pawn farther down the
+            # ray. Do not dispatch the legacy sound estimate for that pawn.
+            chance = self.body_chance(u, first, steadiness)
+            hit = self.rng.random() < chance
+        else:
+            hit = bool(line)
+        u["ammo"][gun]-=1
         floor = self.coords[first["id"]] if first else self.coords[v["id"]]
         if not first and sound_node is not None:
             floor = XYZ[sound_node]
         self.shot_floor.append(floor[2])
         self.shot_points.append(point)
+        self.smoke_axes.append(axis)
         self.shots.append([uid,first["id"] if first else v["id"],self.coords[uid][:2],floor[:2],hit])
-        self.shot_hitgroups.append(line[0][1] if hit else None)
+        self.shot_hitgroups.append(None)
         if not hit:
             return True
         impacts=[]
         for depth,(body,group) in enumerate(line):
+            if depth == 0:
+                self.shot_hitgroups[-1]=group
             victim=body["id"]
             distance=math.dist(self.coords[uid],self.coords[victim])*SCALE
             health,armor_loss=bullet_damage(gun,weapon_side(u),group,distance,body["armor"],body.get("helmet",False))
@@ -1421,6 +1430,9 @@ class LeagueGame(GroundGame, Game):
                 del self.smoke_overlaps[n]
         self.release_throws()
         if self.site:
+            for key in list(self.sound_sprays):
+                if key[3] <= self.turn:
+                    del self.sound_sprays[key]
             for sounds in self.defuse_sounds:
                 for uid in [uid for uid,(_,until) in sounds.items() if until <= self.turn]:
                     del sounds[uid]
@@ -1544,6 +1556,7 @@ class LeagueGame(GroundGame, Game):
                     smoke_eye_radii=[radii.get(n, 0.) for n in self.smoke],
                     ground_z=[p[2] for p in self.coords], lateral_moves=[lateral.status(p,self.relative_moves.get(i)) for i,p in enumerate(self.rails)],ground_mid=self.midpoint, ground_steps=self.ground_samples,
                     sampled_motion=self.sampled_motion,
+                    **({"smoke_axes":self.smoke_axes} if any(self.smoke_axes) else {}),
                     shot_floor=self.shot_floor, shot_points=self.shot_points, shot_motion=self.shot_motion, moving_preaim=list(self.moving_preaim), aim=[[self.start_yaw[i] if self.turn>BUY_TICKS else u["yaw"],u["yaw"],nodes[i]]
                                           for i,u in enumerate(self.units)], c4=self.c4_frame(), kit=[
             [u["cash"],u["gun"],u["ammo"][u["gun"]],u["armor"],u["flash"],u["blind_until"],

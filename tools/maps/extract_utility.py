@@ -1,4 +1,4 @@
-"""Extract anonymous Dust II grenade flights from local CS2 GOTV demos (offline).
+"""Extract anonymous grenade flights for one map from local CS2 GOTV demos.
 
 The map build tool needs demoparser2, pandas and numpy. No demo files, IDs
 or third-party services are required by the referee.
@@ -86,9 +86,9 @@ def extract(parser):
 
 def run(job):
     from demoparser2 import DemoParser
-    path, target = job
+    path, target, map_name = job
     parser = DemoParser(str(path))
-    if parser.parse_header().get("map_name") != "de_dust2":
+    if parser.parse_header().get("map_name") != "de_" + map_name:
         return
     with path.open("rb") as f:
         checksum = hashlib.file_digest(f, "sha256").hexdigest()
@@ -105,7 +105,8 @@ if __name__ == "__main__":
     ap.add_argument("output", type=Path)
     ap.add_argument("demos", type=Path, nargs="+")
     ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--map", choices=("dust2", "inferno"), default="dust2")
     args = ap.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(args.jobs) as pool:
-        list(pool.map(run, ((p, args.output) for p in args.demos)))
+        list(pool.map(run, ((p, args.output, args.map) for p in args.demos)))
