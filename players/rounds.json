@@ -1,0 +1,2501 @@
+{
+  "map": "de_inferno",
+  "build": 2000952,
+  "mode": "pro",
+  "interface": "seat-v1",
+  "rules_revision": "2.0.4.dev5",
+  "teams": [
+    "MiniMax",
+    "Fable"
+  ],
+  "score": [
+    13,
+    10
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "timeout_before": null,
+      "score_after": [
+        0,
+        1
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R01.py",
+          "sha256": "ebd1b04353860b7e76f348019fd81e7686a66767a14851e637178721bb32331e"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R01.py",
+          "sha256": "b715616c624ca69aa783f30b1f70b64642a34e89469310068ad2d5b6e97a1436"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R01.py",
+          "sha256": "cb30694110d3ec0b2a3f79f9f2befcbae172a41e2109bf54fc4bff1cc736218c"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R01.py",
+          "sha256": "f7c6fac2a38c368cf94785256f57a1c3ddd75b30623fd11aa0bf828a4c0b537c"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R01.py",
+          "sha256": "d3147f201bf3bca3d7a2ab28531189b554edfe51acddd244b1ffb48521ab9001"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R01.py",
+          "sha256": "5d27b63e4087b0314a3c8f8285fddf5e88c5201835820ac6b0c96bfa078ebed2"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R01.py",
+          "sha256": "ae9d09acfe532b956bc162978b13a8825ae7bb9dff08986dbb4bccdaf583b5e8"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R01.py",
+          "sha256": "908c11b89e0672975f71ba7cd0d5311938f0367d2d654ed0055b774aa210a701"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R01.py",
+          "sha256": "1a17e391801ee53a0c81dccf95480c5af21763c63e2f9ca57cfd84a79a200980"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R01.py",
+          "sha256": "bb787c49da1928354df058806f61fecbfc0da24bc43ecfefb77c82c5d374ed74"
+        }
+      ],
+      "seed": 1038181086,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方解除装置",
+      "frames": 296,
+      "frames_sha256": "0a6e9cbaa62a83744cb672b3cbfc4ef433c3daeb0c192881b103f0e2cb1dfa7d"
+    },
+    {
+      "round": 2,
+      "timeout_before": "T01",
+      "score_after": [
+        1,
+        1
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R02.py",
+          "sha256": "d5ff29390cb9962a6669dc95c6856d0dbe026376c60b56e87fe9e117566c3347"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R02.py",
+          "sha256": "9a929bb1e053e96d55d64554ac33efd16e93a06b6aa4f7ef7d585dabded24843"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R02.py",
+          "sha256": "84f6c9b3b595a1e98672c5b59071f13c1d56545fd22fcc656b74f9b2ce3d5121"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R02.py",
+          "sha256": "ca65b8832379c158fb810f4008d0d001f8068169a45c69ccb7b06f2ba758c3c2"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R01.py",
+          "sha256": "d3147f201bf3bca3d7a2ab28531189b554edfe51acddd244b1ffb48521ab9001"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R02.py",
+          "sha256": "c825f6bc4a5a5d28f18871458a769edfb5aa01287d311556b85d8afd30ddab04"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R01.py",
+          "sha256": "ae9d09acfe532b956bc162978b13a8825ae7bb9dff08986dbb4bccdaf583b5e8"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R01.py",
+          "sha256": "908c11b89e0672975f71ba7cd0d5311938f0367d2d654ed0055b774aa210a701"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R01.py",
+          "sha256": "1a17e391801ee53a0c81dccf95480c5af21763c63e2f9ca57cfd84a79a200980"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R01.py",
+          "sha256": "bb787c49da1928354df058806f61fecbfc0da24bc43ecfefb77c82c5d374ed74"
+        }
+      ],
+      "seed": 1038181087,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方全员出局",
+      "frames": 352,
+      "frames_sha256": "8d369d737156dc6b0684016055cac9a5ed744d83d2c72349a792c403ba73a006"
+    },
+    {
+      "round": 3,
+      "timeout_before": "T02",
+      "score_after": [
+        2,
+        1
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R02.py",
+          "sha256": "d5ff29390cb9962a6669dc95c6856d0dbe026376c60b56e87fe9e117566c3347"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R03.py",
+          "sha256": "36005a1aa55be06510d80ad31ab40620fc7015c2cb2f72a6b3ea8d6d0742a310"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R02.py",
+          "sha256": "84f6c9b3b595a1e98672c5b59071f13c1d56545fd22fcc656b74f9b2ce3d5121"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R02.py",
+          "sha256": "ca65b8832379c158fb810f4008d0d001f8068169a45c69ccb7b06f2ba758c3c2"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R01.py",
+          "sha256": "d3147f201bf3bca3d7a2ab28531189b554edfe51acddd244b1ffb48521ab9001"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R03.py",
+          "sha256": "4bc33966115daab3dbe99aa00914802d9272db8a5b020086c45247d2b3192928"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R03.py",
+          "sha256": "289274cf3bdc826557d0de846abd31d66c9053b0820c6bc2fe19596603f7d00a"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R03.py",
+          "sha256": "22caba782e69e1f069b9a91e823967bf4cb3c520ef482a0298b77d98198e2de9"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R01.py",
+          "sha256": "1a17e391801ee53a0c81dccf95480c5af21763c63e2f9ca57cfd84a79a200980"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R03.py",
+          "sha256": "76707e484bc3acb7db39e20674db5ec9957a1a1c7b818eaa987c1ae15ddd0ed4"
+        }
+      ],
+      "seed": 1038181088,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方全员出局",
+      "frames": 419,
+      "frames_sha256": "fcbb1791235a7519852877e95157a08b896e7e702ca9fe3679ac286a309f80b5"
+    },
+    {
+      "round": 4,
+      "timeout_before": null,
+      "score_after": [
+        3,
+        1
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R02.py",
+          "sha256": "d5ff29390cb9962a6669dc95c6856d0dbe026376c60b56e87fe9e117566c3347"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R03.py",
+          "sha256": "36005a1aa55be06510d80ad31ab40620fc7015c2cb2f72a6b3ea8d6d0742a310"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R02.py",
+          "sha256": "84f6c9b3b595a1e98672c5b59071f13c1d56545fd22fcc656b74f9b2ce3d5121"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R02.py",
+          "sha256": "ca65b8832379c158fb810f4008d0d001f8068169a45c69ccb7b06f2ba758c3c2"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R01.py",
+          "sha256": "d3147f201bf3bca3d7a2ab28531189b554edfe51acddd244b1ffb48521ab9001"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R03.py",
+          "sha256": "4bc33966115daab3dbe99aa00914802d9272db8a5b020086c45247d2b3192928"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R03.py",
+          "sha256": "289274cf3bdc826557d0de846abd31d66c9053b0820c6bc2fe19596603f7d00a"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R03.py",
+          "sha256": "22caba782e69e1f069b9a91e823967bf4cb3c520ef482a0298b77d98198e2de9"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R01.py",
+          "sha256": "1a17e391801ee53a0c81dccf95480c5af21763c63e2f9ca57cfd84a79a200980"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R03.py",
+          "sha256": "76707e484bc3acb7db39e20674db5ec9957a1a1c7b818eaa987c1ae15ddd0ed4"
+        }
+      ],
+      "seed": 1038181089,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方全员出局",
+      "frames": 301,
+      "frames_sha256": "05e1011253383414fe15755da682b2c3d255759f13851687b10f49105ffc3b0c"
+    },
+    {
+      "round": 5,
+      "timeout_before": "T03",
+      "score_after": [
+        4,
+        1
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R02.py",
+          "sha256": "d5ff29390cb9962a6669dc95c6856d0dbe026376c60b56e87fe9e117566c3347"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R03.py",
+          "sha256": "36005a1aa55be06510d80ad31ab40620fc7015c2cb2f72a6b3ea8d6d0742a310"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R02.py",
+          "sha256": "84f6c9b3b595a1e98672c5b59071f13c1d56545fd22fcc656b74f9b2ce3d5121"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R02.py",
+          "sha256": "ca65b8832379c158fb810f4008d0d001f8068169a45c69ccb7b06f2ba758c3c2"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R01.py",
+          "sha256": "d3147f201bf3bca3d7a2ab28531189b554edfe51acddd244b1ffb48521ab9001"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R05.py",
+          "sha256": "e55000a75429a832c533302df6a9760c4a04d1b00663c9f5f22bfb669087a94d"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R05.py",
+          "sha256": "b5d8b90c4ae817afff12a41f395beb7ad75e4c5b45ad6a3dce36cc321a8ed33b"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        }
+      ],
+      "seed": 1038181090,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方全员出局",
+      "frames": 313,
+      "frames_sha256": "441297a1f7143504179c3373e23bcc67f17bb5704f5bf228820611c94764949e"
+    },
+    {
+      "round": 6,
+      "timeout_before": null,
+      "score_after": [
+        4,
+        2
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R02.py",
+          "sha256": "d5ff29390cb9962a6669dc95c6856d0dbe026376c60b56e87fe9e117566c3347"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R03.py",
+          "sha256": "36005a1aa55be06510d80ad31ab40620fc7015c2cb2f72a6b3ea8d6d0742a310"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R02.py",
+          "sha256": "84f6c9b3b595a1e98672c5b59071f13c1d56545fd22fcc656b74f9b2ce3d5121"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R02.py",
+          "sha256": "ca65b8832379c158fb810f4008d0d001f8068169a45c69ccb7b06f2ba758c3c2"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R01.py",
+          "sha256": "d3147f201bf3bca3d7a2ab28531189b554edfe51acddd244b1ffb48521ab9001"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R05.py",
+          "sha256": "e55000a75429a832c533302df6a9760c4a04d1b00663c9f5f22bfb669087a94d"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R05.py",
+          "sha256": "b5d8b90c4ae817afff12a41f395beb7ad75e4c5b45ad6a3dce36cc321a8ed33b"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        }
+      ],
+      "seed": 1038181091,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 227,
+      "frames_sha256": "a784966a7a4488dcac6517ce4b0290cb282f0dd665d98302d9bc5872e67f53c4"
+    },
+    {
+      "round": 7,
+      "timeout_before": "T04",
+      "score_after": [
+        4,
+        3
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R07.py",
+          "sha256": "57367ec6454370670462e039b87fb5044d81dffcf86f33aea73f483afca8061c"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R07.py",
+          "sha256": "8415fb967bb7a346588de6754648dbcbfd24a63113314db574ef17401df454fb"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R07.py",
+          "sha256": "93fabd640e6f7cffdc0c03dec4e08112135d3227961b6d1c8bb3ddfe097c047f"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R07.py",
+          "sha256": "7f59a0f6bc96cf0dd62a32e6452db3cc2b71b94476c4e330fbfff7318745afe1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R07.py",
+          "sha256": "dedf289d4cbcf4370a1850bc3461a9d5113aa5a9a4c75ea69423ee17d4970bf6"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        }
+      ],
+      "seed": 1038181092,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方解除装置",
+      "frames": 373,
+      "frames_sha256": "e0accf448e41b780c7c1ad940c4f152d3638b9a9e221eaab8b16c5bfe9ba659b"
+    },
+    {
+      "round": 8,
+      "timeout_before": null,
+      "score_after": [
+        4,
+        4
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R07.py",
+          "sha256": "57367ec6454370670462e039b87fb5044d81dffcf86f33aea73f483afca8061c"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R07.py",
+          "sha256": "8415fb967bb7a346588de6754648dbcbfd24a63113314db574ef17401df454fb"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R07.py",
+          "sha256": "93fabd640e6f7cffdc0c03dec4e08112135d3227961b6d1c8bb3ddfe097c047f"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R07.py",
+          "sha256": "7f59a0f6bc96cf0dd62a32e6452db3cc2b71b94476c4e330fbfff7318745afe1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R07.py",
+          "sha256": "dedf289d4cbcf4370a1850bc3461a9d5113aa5a9a4c75ea69423ee17d4970bf6"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        }
+      ],
+      "seed": 1038181093,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方解除装置",
+      "frames": 437,
+      "frames_sha256": "711aea75791347912607f21e30267e13deb570ab6e194a614b52bfa937d9b2a7"
+    },
+    {
+      "round": 9,
+      "timeout_before": null,
+      "score_after": [
+        4,
+        5
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R07.py",
+          "sha256": "57367ec6454370670462e039b87fb5044d81dffcf86f33aea73f483afca8061c"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R07.py",
+          "sha256": "8415fb967bb7a346588de6754648dbcbfd24a63113314db574ef17401df454fb"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R07.py",
+          "sha256": "93fabd640e6f7cffdc0c03dec4e08112135d3227961b6d1c8bb3ddfe097c047f"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R07.py",
+          "sha256": "7f59a0f6bc96cf0dd62a32e6452db3cc2b71b94476c4e330fbfff7318745afe1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R07.py",
+          "sha256": "dedf289d4cbcf4370a1850bc3461a9d5113aa5a9a4c75ea69423ee17d4970bf6"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        }
+      ],
+      "seed": 1038181094,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 291,
+      "frames_sha256": "2d1ec201d560a5c71ca82108b9e4c7b1ab504d55e798cf56fc98ced89a662406"
+    },
+    {
+      "round": 10,
+      "timeout_before": null,
+      "score_after": [
+        4,
+        6
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R07.py",
+          "sha256": "57367ec6454370670462e039b87fb5044d81dffcf86f33aea73f483afca8061c"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R07.py",
+          "sha256": "8415fb967bb7a346588de6754648dbcbfd24a63113314db574ef17401df454fb"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R07.py",
+          "sha256": "93fabd640e6f7cffdc0c03dec4e08112135d3227961b6d1c8bb3ddfe097c047f"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R07.py",
+          "sha256": "7f59a0f6bc96cf0dd62a32e6452db3cc2b71b94476c4e330fbfff7318745afe1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R07.py",
+          "sha256": "dedf289d4cbcf4370a1850bc3461a9d5113aa5a9a4c75ea69423ee17d4970bf6"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        }
+      ],
+      "seed": 1038181095,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方解除装置",
+      "frames": 420,
+      "frames_sha256": "8470e1ce823bae87692f436184c058c39115e932492d3eabba9086d1af0cba6e"
+    },
+    {
+      "round": 11,
+      "timeout_before": null,
+      "score_after": [
+        4,
+        7
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R07.py",
+          "sha256": "57367ec6454370670462e039b87fb5044d81dffcf86f33aea73f483afca8061c"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R07.py",
+          "sha256": "8415fb967bb7a346588de6754648dbcbfd24a63113314db574ef17401df454fb"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R07.py",
+          "sha256": "93fabd640e6f7cffdc0c03dec4e08112135d3227961b6d1c8bb3ddfe097c047f"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R07.py",
+          "sha256": "7f59a0f6bc96cf0dd62a32e6452db3cc2b71b94476c4e330fbfff7318745afe1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R07.py",
+          "sha256": "dedf289d4cbcf4370a1850bc3461a9d5113aa5a9a4c75ea69423ee17d4970bf6"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        }
+      ],
+      "seed": 1038181096,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方解除装置",
+      "frames": 369,
+      "frames_sha256": "f324558d03ff5efda334fb2c0cb40b638d592fa43477c771fed801b7f54f2838"
+    },
+    {
+      "round": 12,
+      "timeout_before": null,
+      "score_after": [
+        4,
+        8
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R07.py",
+          "sha256": "57367ec6454370670462e039b87fb5044d81dffcf86f33aea73f483afca8061c"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R07.py",
+          "sha256": "8415fb967bb7a346588de6754648dbcbfd24a63113314db574ef17401df454fb"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R07.py",
+          "sha256": "93fabd640e6f7cffdc0c03dec4e08112135d3227961b6d1c8bb3ddfe097c047f"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R07.py",
+          "sha256": "7f59a0f6bc96cf0dd62a32e6452db3cc2b71b94476c4e330fbfff7318745afe1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R07.py",
+          "sha256": "dedf289d4cbcf4370a1850bc3461a9d5113aa5a9a4c75ea69423ee17d4970bf6"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        }
+      ],
+      "seed": 1038181097,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方守到超时",
+      "frames": 611,
+      "frames_sha256": "a68d15b4f7808da1029ddcadf3a2241d7cc8cdaa1b217a57b3b9c4f53033ea54"
+    },
+    {
+      "round": 13,
+      "timeout_before": null,
+      "score_after": [
+        5,
+        8
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R07.py",
+          "sha256": "7f59a0f6bc96cf0dd62a32e6452db3cc2b71b94476c4e330fbfff7318745afe1"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R05.py",
+          "sha256": "6b2484cf9d9010278acbe85838f67d2731d83b9502952114ad5706133dc2dfe1"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R07.py",
+          "sha256": "dedf289d4cbcf4370a1850bc3461a9d5113aa5a9a4c75ea69423ee17d4970bf6"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R05.py",
+          "sha256": "eab662b957eda3322a5109b1ca890ce32c50fcd1a5406eb182335d8412cf095d"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R07.py",
+          "sha256": "57367ec6454370670462e039b87fb5044d81dffcf86f33aea73f483afca8061c"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R07.py",
+          "sha256": "8415fb967bb7a346588de6754648dbcbfd24a63113314db574ef17401df454fb"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R07.py",
+          "sha256": "93fabd640e6f7cffdc0c03dec4e08112135d3227961b6d1c8bb3ddfe097c047f"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181098,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方解除装置",
+      "frames": 400,
+      "frames_sha256": "5321a830e2393c2bfac8be8368260b7d7e1dd7c31f88012aa2b3598332bcbeaa"
+    },
+    {
+      "round": 14,
+      "timeout_before": "T05",
+      "score_after": [
+        6,
+        8
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R14.py",
+          "sha256": "1ecdd31b544a9cea9a67faf9055041869f83d68ae37cde480608f57356273196"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R14.py",
+          "sha256": "72bc27d8ec30433c49db386d4fd6a65d6f87f1d81027387c19c4c63cac5ad1a5"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R14.py",
+          "sha256": "2757d56815bc7e283db142f06e2436736740fdcbea6728e4dabc8cde982a8d54"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181099,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 268,
+      "frames_sha256": "ec91cec02ce3addd97dff9ba3c7d32cd1c99e4f17c25a69dc79a5af797247844"
+    },
+    {
+      "round": 15,
+      "timeout_before": "T06",
+      "score_after": [
+        7,
+        8
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181100,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 439,
+      "frames_sha256": "364728e42d6f9f426d7de308277804cfa61f1c92ca26dae1d6ba19d90d7849f7"
+    },
+    {
+      "round": 16,
+      "timeout_before": null,
+      "score_after": [
+        8,
+        8
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181101,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 235,
+      "frames_sha256": "f82d275005d3146b4b6d5af2d665c8d5b542f2d4dc39c06fd4a3d87ed141ea84"
+    },
+    {
+      "round": 17,
+      "timeout_before": null,
+      "score_after": [
+        8,
+        9
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181102,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方全员出局",
+      "frames": 377,
+      "frames_sha256": "2cef04993e06e22cc5b311023246d5e836eb3a393b96645a75fe0386633bc390"
+    },
+    {
+      "round": 18,
+      "timeout_before": null,
+      "score_after": [
+        8,
+        10
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181103,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方全员出局",
+      "frames": 352,
+      "frames_sha256": "a2fac914cd7c1f4571cadcefda50e7d4f5a66b55672448eb11bcdf1f04b3bab4"
+    },
+    {
+      "round": 19,
+      "timeout_before": null,
+      "score_after": [
+        9,
+        10
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181104,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 307,
+      "frames_sha256": "ff5b280822516224d1bae5020fd5946ee9c25084f69da0b160d526aaf99398be"
+    },
+    {
+      "round": 20,
+      "timeout_before": null,
+      "score_after": [
+        10,
+        10
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181105,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "守方解除装置",
+      "frames": 443,
+      "frames_sha256": "ebc046004de4e4a4f2b671e94b38c51920f96569ce49c8cdb88e8d6f163f6813"
+    },
+    {
+      "round": 21,
+      "timeout_before": null,
+      "score_after": [
+        11,
+        10
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181106,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 282,
+      "frames_sha256": "910a19f96935d53b9e10b01acd84ff0206dd5878e215dac6c6fae1012d2c0c03"
+    },
+    {
+      "round": 22,
+      "timeout_before": null,
+      "score_after": [
+        12,
+        10
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181107,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 280,
+      "frames_sha256": "9417c19af359aa3e16ddb896253024d301a47d6de471f5442ee17f78b51cc055"
+    },
+    {
+      "round": 23,
+      "timeout_before": null,
+      "score_after": [
+        13,
+        10
+      ],
+      "players": [
+        {
+          "seat": 0,
+          "side": "T",
+          "team": "Fable",
+          "player": "Fable",
+          "id": "fable",
+          "file": "Fable/Fable/R15.py",
+          "sha256": "51016db5b4bf8c7eed7516da0642070806ea4b335a05e073a1df3d8fa844231b"
+        },
+        {
+          "seat": 1,
+          "side": "T",
+          "team": "Fable",
+          "player": "Sonnet",
+          "id": "sonnet",
+          "file": "Fable/Sonnet/R05.py",
+          "sha256": "16eb6824a21289332b8b040c302f1803f04b00c2d5f6f38907d78a2d3fc2ba77"
+        },
+        {
+          "seat": 2,
+          "side": "T",
+          "team": "Fable",
+          "player": "DeepSeek Flash",
+          "id": "flash",
+          "file": "Fable/DeepSeek-Flash/R15.py",
+          "sha256": "5d7ea19312f3f59b01e4a23ed672aa0c93e4a0a5e3b1f141d21899d5dbdcec9a"
+        },
+        {
+          "seat": 3,
+          "side": "T",
+          "team": "Fable",
+          "player": "豆包",
+          "id": "seed",
+          "file": "Fable/Seed/R14.py",
+          "sha256": "09c0a5a86660552a18e16e91f9a7eef456c4bea58d4afea840a6d8850451e8b1"
+        },
+        {
+          "seat": 4,
+          "side": "T",
+          "team": "Fable",
+          "player": "千问",
+          "id": "qwen",
+          "file": "Fable/Qwen/R14.py",
+          "sha256": "9b1630d9c6d23112ea92571bd5e6c6a3e061a724ed2be3dfbd422e8dd076f65a"
+        },
+        {
+          "seat": 5,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiniMax",
+          "id": "minimax",
+          "file": "MiniMax/MiniMax/R14.py",
+          "sha256": "71a6ac15a2e00aea028ef4892e2c961095d092d04fb3f28ec0fd6bcce36776d1"
+        },
+        {
+          "seat": 6,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "SOL",
+          "id": "sol",
+          "file": "MiniMax/SOL/R14.py",
+          "sha256": "dfb4389a407a1fc6391d1a77638d79f09d8948179e8c8a880ff731fac13aef55"
+        },
+        {
+          "seat": 7,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Carbon",
+          "id": "carbon",
+          "file": "MiniMax/Carbon/R15.py",
+          "sha256": "5cdeadf8cc1c404139e27547e25c09abf8ce4002f618761175e2af7638590b6d"
+        },
+        {
+          "seat": 8,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "MiMo",
+          "id": "mimo",
+          "file": "MiniMax/MiMo/R07.py",
+          "sha256": "908f07f802a3d26049d228eee4350797aca74cd0a9f20742161b8272dd2d0959"
+        },
+        {
+          "seat": 9,
+          "side": "CT",
+          "team": "MiniMax",
+          "player": "Muse",
+          "id": "muse",
+          "file": "MiniMax/Muse/R07.py",
+          "sha256": "3e919f36f65cb4479495da37a53e81d5d875f1e66a9e7a0d478f724ab363cf3c"
+        }
+      ],
+      "seed": 1038181108,
+      "captains": [
+        0,
+        5
+      ],
+      "reason": "攻方全员出局",
+      "frames": 315,
+      "frames_sha256": "b0206fa4ec36464ebbfddc9a491ed45d0fbadde26d55d91be30631987bbf341b"
+    }
+  ]
+}

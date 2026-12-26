@@ -1,0 +1,21 @@
+/.cache/
+/dust2/
+/input/
+/out/
+/.venv/
+__pycache__/
+*.py[cod]
+*.pyd
+*.dll
+*.dem
+*.vpk
+*.zip
+.env*
+secret.md
+/build/
+/*.egg-info/
+/*.so
+
+# Match tables and compiled files are distributed as release assets.
+/inferno/
+/smoke_data/
