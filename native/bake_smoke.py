@@ -39,7 +39,9 @@ def targets():
     # Historic B tunnel, platform, mid and post-plant throws outside the table.
     extra={4854,9743,9031,1627,9540,9545,889,1420,8468,5202,9943,9276,
            10088,9532,7935,9898,9634,4769,5076,9479,9654}
-    return named|{m.smoke_landing(n) for n in named}|sites|extra|set(m.NAV.get("short_smoke_landings",{}).values())
+    # Retain measured volumes for previous replays and short direct throws.
+    archived=set(json.loads((ROOT/'tools/maps/dust2_smoke_anchors.json').read_bytes()))
+    return archived|named|{m.smoke_landing(n) for n in named}|sites|extra|set(m.NAV.get("short_smoke_landings",{}).values())
 
 def spread(nodes):
     # Interleave sites so neighbouring grenades don't bloom together.

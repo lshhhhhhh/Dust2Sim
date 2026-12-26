@@ -51,7 +51,7 @@ class SeatGame(LeagueGame):
                    has_c4=self.winner is None and seat==self.c4_carrier,zones=self.visible_zones(me),
                    role="captain" if seat == captain else "member")
         own.update(move_blocked=seat in self.blocked,use_site=self.site_for_unit(me),lateral=lateral.status(self.rails[seat],self.relative_moves.get(seat)))
-        own.update(throw_status(me), lineups=list(lineups_from(me["pos"])))
+        own.update(throw_status(me), lineups=[] if self.airborne_thrower(me) else list(lineups_from(me["pos"], self.coordinate(me))))
         own.update(self.damage_feedback(me))
         teammates = [dict(id=ally["id"], node=ally["pos"], pos=list(self.coordinate(ally)[:2]),
                           yaw=ally["yaw"], hp=ally["hp"])
@@ -78,7 +78,7 @@ class SeatGame(LeagueGame):
                     contacts.append(contact)
             for f in self.flashes:
                 node = f["path"][self.turn-f["start"]]
-                if self.cue_visible(me,node):
+                if self.flash_visible(me,f):
                     own["cues"].append(dict(id=f["id"],node=node))
         visible_ids = {c["id"] for c in contacts}
         footsteps = self.heard_steps(me,visible_ids)

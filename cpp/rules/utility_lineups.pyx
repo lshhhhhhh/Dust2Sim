@@ -1,15 +1,11 @@
-"""Map-defined standard throws shared by the referee and seat scripts.
-
-Areas approximate playable setups, not physical trajectories. Boxes use map
-world coordinates (feet, including height). Target patches keep the requested
-node, so a lineup never redirects utility to an occupant or a different floor.
-"""
+"""Map-specific release sets and referee-only, world-space utility tracks."""
 import math
 from collections import defaultdict
+from functools import lru_cache
 from typing import NamedTuple
 
-from game import ticks
-from cs2_map import PACK, PLACES, world, AIR_NEXT, MID_DOORS, WALK_GOAL, XYZ, static_visible
+import cover
+from cs2_map import PACK, SCALE, XYZ
 
 
 class Lineup(NamedTuple):
@@ -21,30 +17,34 @@ class Lineup(NamedTuple):
     targets: frozenset[int]
 
 
-def _world(x, y, z):
-    return world((x, y, z))
+_RECORDS = PACK.lineups()
+LINEUPS = {key: Lineup(r["label"], r["kind"], r["target"], r["travel_ticks"],
+                       frozenset(r["sources"]), frozenset([r["target"]]))
+           for key, r in _RECORDS.items()}
 
 
-_ground = {n: _world(*xyz) for n, xyz in enumerate(XYZ)
-           if n == WALK_GOAL[n] and n not in AIR_NEXT}
+@lru_cache(maxsize=512)
+def world_track(name):
+    return tuple(tuple(p) for p in _RECORDS[name]["track"])
 
 
-def _zone(*boxes):
-    nodes = set()
-    for left, right, bottom, top, low, high in boxes:
-        nodes.update(n for n, (x, y, z) in _ground.items()
-                     if left <= x <= right and bottom <= y <= top and low <= z <= high)
-    return frozenset(nodes)
-
-
-def _patch(center, radius, height=48):
-    origin = _ground[center]
-    return frozenset(n for n, pos in _ground.items()
-                     if abs(pos[2]-origin[2]) <= height and math.dist(origin, pos) <= radius
-                     and static_visible(n, center))
-
-
-LINEUPS = PACK.lineups(_ground, _zone, _patch, Lineup, ticks, PLACES)
+@lru_cache(maxsize=512)
+def sampled_track(name):
+    """Interpolate the saved bounce segments onto the referee clock."""
+    track = world_track(name)
+    ox, oy = PACK.origin
+    length = LINEUPS[name].travel_ticks
+    points = []
+    j = 0
+    for i in range(length+1):
+        t = track[-1][0]*i/length
+        while track[j+1][0] < t:
+            j += 1
+        a,b = track[j],track[j+1]
+        u = (t-a[0])/(b[0]-a[0])
+        x,y,z = (p+(q-p)*u for p,q in zip(a[1:],b[1:]))
+        points.append(((x-ox)/SCALE, (oy-y)/SCALE, z/SCALE))
+    return tuple(points)
 
 
 def _origin_index():
@@ -58,16 +58,35 @@ def _origin_index():
 _BY_ORIGIN = _origin_index()
 
 
-def lineups_from(node):
+def _at_release(name, node, feet):
+    # Exact nodes were checked offline. During a strafe or on a rail the
+    # nearest node can be on a different side of a corner or a ledge.
+    if feet is None or tuple(feet) == tuple(XYZ[node]):
+        return True
+    stance = XYZ[_RECORDS[name]["anchor"]]
+    if (math.dist(feet, stance)*SCALE > 60 or abs(feet[2]-stance[2])*SCALE > 12
+            or math.dist(feet, XYZ[node])*SCALE > 52):
+        return False
+    for h in (18,48,60):
+        if not cover.clear((feet[0],feet[1],feet[2]+h/SCALE),
+                           (stance[0],stance[1],stance[2]+h/SCALE)):
+            return False
+    return cover.MESH.is_visible(PACK.world(cover.eye(feet)), world_track(name)[0][1:])
+
+
+def lineups_from(node, feet=None):
     """Available setups by position only. Equipment and readiness are separate."""
-    return _BY_ORIGIN.get(node, ())
+    names = _BY_ORIGIN.get(node, ())
+    if not names or feet is None:
+        return names
+    return tuple(n for n in names if _at_release(n, node, feet))
 
 
-def find_lineup(kind, source, target):
-    """Return a matching name, or None to use ordinary throw rules."""
-    for name in lineups_from(source):
+def find_lineup(kind, source, target, feet=None):
+    """The three components of a recorded throw cannot be mixed and matched."""
+    for name in _BY_ORIGIN.get(source, ()):
         row = LINEUPS[name]
-        if row.kind == kind and target in row.targets:
+        if row.kind == kind and target == row.target and _at_release(name, source, feet):
             return name
     return None
 

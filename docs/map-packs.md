@@ -35,7 +35,7 @@ print(arena.MAP_NAME, arena.SITES, arena.ENTRANCES)
 
 1. 以 [dust2_pack.py](../dust2_pack.py) 为例，实现 [MapPack](../map_catalog.py)。为这张图指定地图标识、地图数据版本、碰撞体版本、坐标原点、必需资源和默认示范脚本。
 2. `load_graph` 提供节点、边、步行目标、跳跃轨迹和需要实时计算视野的扩展节点。`export_graph` 返回回放读取的导航文件名。移动采样间隔为 25 毫秒，裁判每 200 毫秒收一次指令。每格相当于 4.4 个游戏单位，雷达贴图使用独立的显示变换。
-3. `locations` 提供两个包点、每方五个出生点、防守点、入口和烟雾目标。`lineups` 为该图生成投掷表。投掷时机、装备、弹道裁决和观察格式由共用规则负责。
+3. `locations` 提供两个包点、每方五个出生点、防守点、入口和烟雾目标。`lineups()` 返回按名称索引的地图投掷记录，每条记录含 `label, kind, anchor, sources, target, travel_ticks, track`。轨迹保留相对时间与三维世界坐标，格式见[投掷数据](utility.md)。投掷时机、装备、弹道裁决和观察格式由共用规则负责。
 4. 准备同一版节点对应的碰撞网格、地面、可见性、射线余量、C4 伤害表和实测烟雾包。在 `map_catalog.py` 的 `_PACKS` 注册延迟加载的工厂。只安装当前地图的资源也应能独立跑完一局。
 5. 在独立进程中做回归测试。检查回放头的 `map`、`build`、`navigation` 和 `rules_revision`。新地图若要录制 CS2 原生 DEM，还要在录像工具中验证对应的地图、摄像机和录像资源。
 

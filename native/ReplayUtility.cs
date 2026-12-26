@@ -22,6 +22,7 @@ public partial class DustReplay
         public int[][] blind {get;set;}
         public bool captureEngineThrow {get;set;}
         public bool worldTrack {get;set;}
+        public bool refereeTrack {get;set;}
         public CBaseCSGrenadeProjectile engineEntity;
         public Vector lastTrail;
         public int index, draw, restore;
@@ -190,7 +191,7 @@ public partial class DustReplay
                     var serial=q.prop.InterpolationFrame;
                     q.prop.Teleport(p,new QAngle(5*(t-q.start),3*(t-q.start),0));
                     if(q.kind=="flash") q.prop.InterpolationFrame=serial;
-                    if(q.worldTrack && q.kind!="flash" && (t-q.start)%4==0) {
+                    if(q.worldTrack && !q.refereeTrack && q.kind!="flash" && (t-q.start)%4==0) {
                         if(q.lastTrail!=null && (p-q.lastTrail).Length()>2) DrawPracticeSegment(q.lastTrail,p);
                         q.lastTrail=p;
                     }

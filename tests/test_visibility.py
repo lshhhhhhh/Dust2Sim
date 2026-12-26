@@ -315,6 +315,8 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(smoke_landing(box), floor)
         self.assertEqual(smoke_landing(floor), floor)
         self.assertLess(XYZ[floor][2], XYZ[box][2])
+        self.u["pos"] = 4107  # A short, with a clear arc to the floor
+        g.coordinate(self.u)
         self.u["smoke"] = True
         frames = [g.frame(), g.step({0: dict(action=["smoke", box])})]
         frames.extend(g.step({}) for _ in range(22))

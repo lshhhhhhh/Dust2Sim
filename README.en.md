@@ -6,6 +6,8 @@ CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Pyt
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins. A 12–12 score ends in a draw by default. Add `--overtime 4` to play up to four MR3 periods.
 
+**2.2.0** Dust II has 140 throws sampled from match demos. Short direct throws check the map along the flight arc. Long and banked throws require a recorded setup. Read targets from the opening board and stay in position until release. [Lineups and migration](docs/utility.md)
+
 **2.1.3** Fixed an issue where the chest intercepted every shot aimed at the head from a steep uphill angle. Standard and Pro now sample several heights on the head and use the first body part struck by the selected ray. [Uphill shots](docs/protocol.md#掩体与命中部位)
 
 **2.1.2** Standard and Pro both check which body parts are exposed. If only the head is visible, cover stops shots aimed at the body. The estimated `hit_pct` reflects this change. [Cover rules](docs/protocol.md#掩体与命中部位)
@@ -36,7 +38,7 @@ Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams
 
 **1.1.7** connects Mid Doors and A Short via Xbox in both directions. Use `map_dust2.XBOX` to stop on top of the box. Blind shots at a heard defuse position are capped at 1% per bullet when smoke blocks sight. New DEM recordings also improve small camera turns and flashbang visibility.
 
-**1.1.6** adds [standard Dust II lineups](dust2_pack.py). Look up the available setups in `me.lineups` and use the same throw actions as before. See the [seat example](docs/protocol.md#116-标准投掷).
+**1.1.6** adds [standard Dust II lineups](dust2_pack.py). Look up the available setups in `me.lineups` and use the same throw actions as before. See the [seat example](docs/protocol.md#标准投掷).
 
 **1.1.5** updates target acquisition, tracking and equipment recovery in the simulator. Switching targets starts a new acquisition timer while equipment state continues to recover. Existing scripts and maps still work. The same scripts and seed can produce different scores under different rules.
 

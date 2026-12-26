@@ -1,3 +1,3 @@
 include release.json requirements.txt
-include smoke_data/de_dust2.smk
+include smoke_data/de_dust2.smk dust2_throws.json tools/maps/dust2_smoke_anchors.json
 recursive-include cpp *.cpp *.hpp *.pyx *.pxd

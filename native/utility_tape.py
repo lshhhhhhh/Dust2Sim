@@ -15,6 +15,7 @@ def utility_track(row, frames, nav):
         if key in tracks:
             raise ValueError(f"Duplicate utility world track {key}")
         tracks[key] = track
+    recorded = {}
     active, jobs, fires = {}, [], {}
 
     def tick(t):
@@ -22,6 +23,9 @@ def utility_track(row, frames, nav):
 
     for f in row["frames"]:
         t = f["t"]
+        for release in f.get("throw_events", ()):
+            if release.get("phase")=="release" and "world_track" in release:
+                recorded[release["owner"], release["kind"], t] = release["world_track"]
         for flight in (*f.get("area_flights", ()), *f.get("flights", ())):
             kind, owner, path = flight.get("kind", "flash"), flight["owner"], flight["trail"]
             if not path:
@@ -87,7 +91,27 @@ def utility_track(row, frames, nav):
                            landed=b is not None and b<=last,path=path,
                            until=tick(job.get("until",end)),blind=job.get("blind",[]),
                            extinguished=job.get("extinguished",False)))
-        track = tracks.get((job["owner"],job["kind"],a))
+        key = (job["owner"],job["kind"],a)
+        track = tracks.get(key)
+        if track is None and key in recorded:
+            result[-1]["refereeTrack"] = True
+            # A referee tick is 12.8 Source ticks. Preserve the original
+            # bounce points while snapping the last sample to the event.
+            samples = recorded[key]
+            span = tick(end)-tick(a)
+            if len(samples)<2 or len(samples)>span+1 or samples[-1][0]<=0:
+                raise ValueError(f"Invalid referee trajectory at turn {a}")
+            path = []
+            for i,(t,x,y,z) in enumerate(samples):
+                at = round(t*span/samples[-1][0])
+                at = min(span-(len(samples)-1-i),max(at,path[-1][0]+1 if path else 0))
+                path.append([at,x,y,z])
+            if b is None:
+                # No landing exists yet in an unfinished source round.
+                path = [v for v in path if v[0]<=tick(row["frames"][-1]["t"])-tick(a)]
+                result[-1].update(path=[[tick(a)+t,x,y,z] for t,x,y,z in path],worldTrack=True)
+            else:
+                track = dict(samples=path)
         if track is not None:
             samples=track["samples"]
             duration_ticks=tick(end)-tick(a)

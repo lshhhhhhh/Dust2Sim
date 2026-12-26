@@ -7,21 +7,21 @@ import c4_blast
 import weapon_loot
 from team_buy import BUY_TICKS, TRANSFERABLE, shop_tick
 import lateral
-from cs2_map import EDGES, WALK_GOAL, SCALE
+from cs2_map import PACK, EDGES, WALK_GOAL, SCALE
 from _dust2sim_physics import __version__ as RULES_REVISION
 import random
 from collections import Counter, defaultdict
 from functools import lru_cache
 from bodies import EYE, HEIGHT, RADIUS, WIDTH, box_entry, bullet_entry
 
-from locomotion import GroundGame, RUN_SPEED, KNIFE_SPEED, STEP_MS, WALK_RATIO
+from locomotion import GroundGame, Rail, RUN_SPEED, KNIFE_SPEED, STEP_MS, WALK_RATIO
 from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
                   KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
 from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRICES, WEAPONS, magazine, HIT_LOCATIONS, bullet_damage, issue_ammo,
                      new_half, purchase, wallet, weapon_side)
-from cs2_map import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance, directions,
+from cs2_map import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance,
                        exposure_percent, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
-from utility_lineups import LINEUPS, find_lineup, lineup_table
+from utility_lineups import LINEUPS, find_lineup, lineup_table, sampled_track, world_track
 
 
 POST_ROUND_TICKS = ticks(5)
@@ -36,7 +36,7 @@ FLASH_FADE_SECONDS = 3.25
 FLASH_ANGLE_BANDS = ((53, 1.), (72, .7), (101, .4), (180, .2))
 FLASH_FULL_SECONDS = FLASH_BASE_SECONDS - FLASH_FADE_SECONDS   # nearest possible full white
 FLASH_EFFECT_SECONDS = FLASH_BASE_SECONDS
-FLASH_RANGE = 1100 / SCALE          # standing full throw bursts in the air at about 1,100 units
+FLASH_RANGE = 125  # 550 CS units for unaided direct throws
 EFFECT_RADIUS = FLASH_BASE_SECONDS / FLASH_SECONDS_PER_UNIT / SCALE
 
 
@@ -53,8 +53,7 @@ SMOKE_TRAVEL_TICKS = ticks(1.9765625)
 # Public compatibility default for callers that only check whether a path exists.
 AREA_TICKS = HE_TICKS
 TRAVEL_TICKS = {"he": HE_TICKS, "fire": FIRE_TRAVEL_TICKS, "smoke": SMOKE_TRAVEL_TICKS}
-AREA_RANGE = 200
-SMOKE_RANGE = 900
+AREA_RANGE = SMOKE_RANGE = FLASH_RANGE
 REACH_BY_KIND = {"flash": FLASH_RANGE, "he": AREA_RANGE, "fire": AREA_RANGE, "smoke": SMOKE_RANGE}
 # Measured on a CS2 2000952 dedicated server, 2026-12-11.
 # Health loss of an unarmored enemy by distance from the burst to the body centre, CS2 units.
@@ -150,64 +149,112 @@ def smoke_field(tick, layers):
     return tuple(field)
 
 
+# The presence of a walking route never authorizes a throw.
+# A generic action models a short direct toss only. Any ricochet,
+# blind throw over cover or long lineup needs a measured track.
+def _direct(kind, feet, target, duration):
+    floor = tuple(XYZ[target])
+    if math.dist(feet, floor) > REACH_BY_KIND[kind]:
+        return ()
+    start = cover.eye(feet)
+    end = (floor[0],floor[1],floor[2]+{"he":18,"flash":48,"smoke":7,"fire":4}[kind]/SCALE)
+    if not cover.clear(start,cover.eye(floor)) or not cover.clear(start,end):
+        return ()
+    # A dropped smoke hits the ground early, then waits there for bloom.
+    drop = kind == "smoke" and math.dist(feet,floor)*SCALE < 32
+    flight = min(duration, 3) if drop else duration
+    seconds = flight*TICK_MS/1000
+    lift = 160*seconds**2/SCALE
+    velocity = ((end[0]-start[0])/seconds,(end[1]-start[1])/seconds,(end[2]-start[2]+lift)/seconds)
+    if math.hypot(*velocity)*SCALE > 750:
+        return ()
+    dx,dy = end[0]-start[0],end[1]-start[1]
+    radius = 2/SCALE
+    lateral = radius / (math.hypot(dx,dy) or 1)
+    offsets = ((0,0,0),(-dy*lateral,dx*lateral,0),(dy*lateral,-dx*lateral,0),
+               (0,0,radius),(0,0,-radius))
+    samples = [start]
+    # Subdivide each 200 ms step so the chords stay within 0.1 CS units
+    # of the parabola. Sweep the centre and four sides of the projectile.
+    last = start
+    for i in range(1,flight*4+1):
+        u = i/(flight*4)
+        p = (start[0]+u*dx,start[1]+u*dy,start[2]+u*(end[2]-start[2])+lift*u*(1-u))
+        for a,b,c in offsets:
+            if not cover.clear((last[0]+a,last[1]+b,last[2]+c),(p[0]+a,p[1]+b,p[2]+c)):
+                return ()
+        last = p
+        samples.append(p)
+    samples[-1] = end
+    samples.extend([end]*((duration-flight)*4))
+    return tuple(samples)
+
+
 @lru_cache(maxsize=4096)
-def item_path(source, target, reach, ticks):
-    """A moving game marker on the nav graph, sampled once per simulation step."""
-    if math.dist(XYZ[source], XYZ[target]) > reach:
-        return ()
-    # A throw must reach its exact target. Walking may substitute a nearby node.
-    if source != target and WALK_GOAL[target] != target:
-        return ()
-    route = directions(target)
-    visited = {source}
-    nodes, distances = [source], [0.]
-    while nodes[-1] != target:
-        other = route.get(nodes[-1])
-        if other is None or other in visited:
-            return ()
-        visited.add(other)
-        length = distances[-1] + math.dist(XYZ[nodes[-1]], XYZ[other])
-        if length > reach:
-            return ()
-        nodes.append(other)
-        distances.append(length)
-    return tuple(nodes[min(range(len(nodes)), key=lambda j: abs(distances[j]-distances[-1]*i/ticks))]
-                 for i in range(ticks+1))
+def _solution(kind, source, target, feet, duration):
+    if not (0 <= source < len(XYZ) and 0 <= target < len(XYZ)):
+        return None
+    if source in AIR_NEXT or target in AIR_NEXT or (target != source and WALK_GOAL[target] != target):
+        return None
+    name = find_lineup(kind, source, target, feet)
+    if name:
+        return name, sampled_track(name), world_track(name)
+    samples = _direct(kind,feet,target,duration)
+    if not samples:
+        return None
+    track = tuple((i,*PACK.world(p)) for i,p in enumerate(samples))
+    return None, samples[::4], track
+
+
+def throw_solution(kind, source, target, feet=None):
+    if kind not in REACH_BY_KIND or not (0 <= source < len(XYZ) and 0 <= target < len(XYZ)):
+        return None
+    duration = FLASH_TICKS if kind=="flash" else TRAVEL_TICKS[kind]
+    return _solution(kind,source,target,tuple(XYZ[source] if feet is None else feet),duration)
+
+
+@lru_cache(maxsize=1)
+def _cue_grid():
+    grid = defaultdict(list)
+    for n,(x,y,z) in enumerate(XYZ):
+        if n not in AIR_NEXT and n==WALK_GOAL[n]:
+            grid[int(x//32),int(y//32)].append(n)
+    return grid
+
+
+@lru_cache(maxsize=8192)
+def _cue_node(point):
+    # Older scripts expect a nav ID. Only the cue ID is quantized.
+    grid = _cue_grid()
+    x,y = int(point[0]//32),int(point[1]//32)
+    local = [n for i in range(x-1,x+2) for j in range(y-1,y+2) for n in grid.get((i,j),())]
+    return min(local or (n for nodes in grid.values() for n in nodes),
+               key=lambda n: math.dist(XYZ[n],point))
+
+
+def _flash_nodes(source,target,points):
+    return (source, *(_cue_node(p) for p in points[1:-1]), target)
 
 
 def flash_path(source,target):
-    name = find_lineup("flash", source, target)
-    if name:
-        # Preserve node samples for incoming cues. A known throw is not
-        # limited by the length of the walking route around the corner.
-        return item_path(source, target, math.inf, LINEUPS[name].travel_ticks)
-    return item_path(source,target,FLASH_RANGE,FLASH_TICKS)
+    solution = throw_solution("flash",source,target)
+    return _flash_nodes(source,target,solution[1]) if solution else ()
 
 
-@lru_cache(maxsize=4096)
 def area_path(source,target,travel_ticks=AREA_TICKS,*,kind=None,exact=False):
-    """Radar trail for a targeted throw. Smoke uses direct range even without sight."""
+    """The public path query applies the same gates as start and release."""
     if kind is None:
-        # Earlier seat scripts pass TRAVEL_TICKS[kind] positionally.
-        kind = {SMOKE_TRAVEL_TICKS: "smoke", FIRE_TRAVEL_TICKS: "fire"}.get(travel_ticks, "he")
-    else:
-        travel_ticks = TRAVEL_TICKS[kind]
+        kind = {SMOKE_TRAVEL_TICKS:"smoke", FIRE_TRAVEL_TICKS:"fire"}.get(travel_ticks,"he")
+    if not 0 <= target < len(XYZ):
+        return ()
     if kind == "smoke" and not exact:
         target = smoke_landing(target)
-    name = find_lineup(kind, source, target)
-    if name:
-        travel_ticks = LINEUPS[name].travel_ticks
-    reach = REACH_BY_KIND[kind]
-    if not name and math.dist(XYZ[source],XYZ[target]) > reach:
-        return ()
-    if name or kind == "smoke" or static_visible(source,target):
-        a,b=XY[source],XY[target]
-        path = tuple([round(mech.between(i,0.,start,travel_ticks,end),2) for start,end in zip(a,b)]
-                     for i in range(travel_ticks+1))
-        # Some map anchors have sub-centipixel precision. Keep those exact on
-        # the new paths without changing older helpers' rounded samples.
-        return (a.copy(), *path[1:-1], b.copy()) if name else path
-    return tuple(XY[n] for n in item_path(source,target,reach,travel_ticks))
+    solution = throw_solution(kind,source,target)
+    return tuple(list(p[:2]) for p in solution[1]) if solution else ()
+
+
+def _flash_trail(f):
+    return [list(p[:2]) for p in f["points"]] if "points" in f else [XY[n] for n in f["path"]]
 
 
 def in_patch(center,node,radius):
@@ -339,7 +386,7 @@ class LeagueGame(GroundGame, Game):
                                  smoke_extinguish_radius=SMOKE_EXTINGUISH_RADIUS,
                                  reach_by_kind=REACH_BY_KIND.copy(),
                                  travel_by_kind={**TRAVEL_TICKS,"flash":FLASH_TICKS},
-                                 lineups=lineup_table(),
+                                 lineups=lineup_table(),throw_policy="recorded_or_clear_arc",
                                  fire_radius=FIRE_RADIUS,fire_ticks=FIRE_TICKS,ct_fire_ticks=CT_FIRE_TICKS,
                                  smoke_ticks=SMOKE_TICKS,smoke_radius=SMOKE_RADIUS,smoke_spots=SMOKE_SPOTS.copy(),
                                  smoke_profile=SMOKE_PROFILE, smoke_center_z=cover.SMOKE_CENTER_Z,
@@ -449,7 +496,7 @@ class LeagueGame(GroundGame, Game):
             for flash in self.flashes:
                 node = flash["path"][self.turn-flash["start"]]
                 actor = self.units[u["id"]]
-                if u["hp"] and self.cue_visible(actor, node):
+                if u["hp"] and self.flash_visible(actor, flash):
                     u["cues"].append({"id":flash["id"], "node":node})
         return state
 
@@ -479,7 +526,7 @@ class LeagueGame(GroundGame, Game):
                 self.smoke[n]=tick+SMOKE_TICKS
         for p in landed:
             kind,owner,n=p["kind"],p["owner"],p["node"]
-            event=dict(kind=kind,owner=owner,pos=XY[n],node=n)
+            event=dict(kind=kind,owner=owner,pos=list(p["impact"][:2]) if "impact" in p else XY[n],node=n)
             if p.get("lineup"):
                 event.update(lineup=p["lineup"], travel_ticks=p["lands"]-p["start"])
             if "requested_node" in p:
@@ -493,9 +540,17 @@ class LeagueGame(GroundGame, Game):
             elif kind=="he":
                 affected={}
                 for u in self.units:
-                    if u["hp"] and self.affected_at(n,u,HE_RADIUS):
-                        x,y,z=self.coordinate(u)
-                        raw=he_damage(math.dist(XYZ[n],(x,y,z+BODY_CENTRE)))
+                    if not u["hp"]:
+                        continue
+                    x,y,z=self.coordinate(u)
+                    centre=(x,y,z+BODY_CENTRE)
+                    impact=p.get("impact",tuple(XYZ[n]))
+                    if "impact" in p:
+                        affected_here = math.dist(impact,centre)<=HE_RADIUS and cover.clear(impact,centre)
+                    else:
+                        affected_here = self.affected_at(n,u,HE_RADIUS)
+                    if affected_here:
+                        raw=he_damage(math.dist(impact,centre))
                         amount=self.scaled_damage(owner,u,raw,FRIENDLY_HE_SCALE)
                         if amount <= 0:
                             continue  # the measured curve reaches 0 at the edge
@@ -697,6 +752,16 @@ class LeagueGame(GroundGame, Game):
     def cue_visible(self, u, node):
         return math.dist(XYZ[u["pos"]],XYZ[node]) <= EFFECT_RADIUS and self.perceives(u,node)
 
+    def flash_visible(self, u, flash):
+        age = self.turn-flash["start"]
+        if "points" not in flash:
+            return self.cue_visible(u, flash["path"][age])
+        p = flash["points"][age]
+        eye = cover.eye(self.coordinate(u))
+        return (u["blind_until"] <= self.turn and math.dist(eye,p) <= EFFECT_RADIUS
+                and in_view(eye,u["yaw"],p) and cover.clear(eye,p)
+                and (not self.smoke or not cover.obscured(eye,p,self.optical_smoke())))
+
     def step(self, orders):
         if self.done:
             raise ValueError("Round already settled")
@@ -723,12 +788,18 @@ class LeagueGame(GroundGame, Game):
             return flash_path(source,target)
         return area_path(source,target,kind=kind,exact=True)
 
+    def airborne_thrower(self, u):
+        rail = self.rails[u["id"]]
+        return (u["pos"] in AIR_NEXT or
+                (isinstance(rail,Rail) and 0 < rail.fraction < 1 and (rail.a,rail.b) in JUMP_STEPS))
+
     def start_throw(self, u, kind, args):
         if not u[kind] or self.turn < throw_ready_at(u):
             return
         requested = args[0]
         target = smoke_landing(requested) if kind=="smoke" and len(args)==1 else requested
-        if not self.throw_path(kind,u["pos"],target):
+        feet = self.coordinate(u)
+        if self.airborne_thrower(u) or not throw_solution(kind,u["pos"],target,feet):
             return
         release = self.turn + THROW_WINDUP
         u["throwing"] = dict(kind=kind, requested=requested, target=target, release=release,
@@ -745,28 +816,33 @@ class LeagueGame(GroundGame, Game):
             u["throwing"] = None
             kind, uid = pending["kind"], u["id"]
             target = u["pos"] if pending["feet"] else pending["target"]
-            path = self.throw_path(kind,u["pos"],target) if u["hp"] else ()
-            if not path:
+            feet = self.coordinate(u)
+            solution = None if not u["hp"] or self.airborne_thrower(u) else throw_solution(kind,u["pos"],target,feet)
+            if not solution:
                 self.throw_events.append(dict(phase="cancel",kind=kind,owner=uid,at=self.turn))
                 u["hands_after_throw"] = u["gun_after_throw"] = self.turn
                 continue
             # Set the clock from the revalidated release position, never the
             # position six ticks ago. A moving throw can change setups.
-            travel = len(path)-1
-            lineup = find_lineup(kind, u["pos"], target)
+            lineup, points, track = solution
+            travel = len(points)-1
             extra = dict(lineup=lineup, travel_ticks=travel) if lineup else {}
             if kind=="flash":
-                self.flashes.append(dict(id=self.next_flash,owner=uid,start=self.turn,path=path,first_seen={},**extra))
+                path = _flash_nodes(u["pos"],target,points)
+                self.flashes.append(dict(id=self.next_flash,owner=uid,start=self.turn,path=path,
+                                         points=points,first_seen={},**extra))
                 self.next_flash += 1
                 u[kind] -= 1
             else:
-                flight = dict(kind=kind,owner=uid,node=target,start=self.turn,lands=self.turn+travel,path=path,**extra)
+                path = tuple(list(p[:2]) for p in points)
+                flight = dict(kind=kind,owner=uid,node=target,start=self.turn,lands=self.turn+travel,
+                              path=path,impact=points[-1],**extra)
                 if not pending["feet"] and target != pending["requested"]:
                     flight["requested_node"] = pending["requested"]
                 self.airborne.append(flight)
                 u[kind] = False
             self.events.append(f"{uid} 号投出{AREA_NAMES.get(kind,'闪光弹')}")
-            self.throw_events.append(dict(phase="release",kind=kind,owner=uid,at=self.turn,node=target,**extra))
+            self.throw_events.append(dict(phase="release",kind=kind,owner=uid,at=self.turn,node=target,world_track=track,**extra))
 
     def prepare_actions(self, orders, units):
         self.start_yaw = [u["yaw"] for u in self.units]
@@ -1371,13 +1447,23 @@ class LeagueGame(GroundGame, Game):
                 continue
             affected = {}
             for u in self.units:
-                if not u["hp"] or math.dist(XYZ[u["pos"]],XYZ[node]) > EFFECT_RADIUS:
+                if not u["hp"]:
                     continue
-                # Smoke can hide an incoming flash, but only solid cover
-                # occludes its burst. Do not reveal a hidden cue to the seat.
-                if not self.terrain_clear(u,node):
-                    continue
-                effect = flash_seconds(math.dist(XYZ[u["pos"]],XYZ[node]), self.angle_to(u,node))
+                # Smoke hides a flying flash but not its burst. Use the
+                # actual height of a pop flash, never the nav floor.
+                if "points" in f:
+                    point = f["points"][-1]
+                    eye = cover.eye(self.coordinate(u))
+                    distance = math.dist(eye,point)
+                    if distance > EFFECT_RADIUS or not cover.clear(eye,point):
+                        continue
+                    angle = abs(delta_angle(self.point_heading(u,point),u["yaw"]))
+                else:
+                    distance = math.dist(XYZ[u["pos"]],XYZ[node])
+                    if distance > EFFECT_RADIUS or not self.terrain_clear(u,node):
+                        continue
+                    angle = self.angle_to(u,node)
+                effect = flash_seconds(distance,angle)
                 if not effect:
                     continue
                 full = ticks(max(0., effect - FLASH_FADE_SECONDS))
@@ -1389,7 +1475,7 @@ class LeagueGame(GroundGame, Game):
                 affected[u["id"]] = full
             notice = {uid:self.turn-t for uid,t in f["first_seen"].items()}
             burst = dict(owner=f["owner"], node=node, notice=notice, affected=affected,
-                         trail=[XY[n] for n in f["path"]])
+                         trail=_flash_trail(f))
             if f.get("lineup"):
                 burst.update(lineup=f["lineup"], travel_ticks=age)
             self.flash_events.append(burst)
@@ -1398,9 +1484,8 @@ class LeagueGame(GroundGame, Game):
         # Record only cues the next observation will actually deliver, even if
         # another flash blinded this player on the same simulation step.
         for f in active:
-            node = f["path"][self.turn-f["start"]]
             for u in self.units:
-                if u["hp"] and self.cue_visible(u,node):
+                if u["hp"] and self.flash_visible(u,f):
                     f["first_seen"].setdefault(u["id"],self.turn)
 
         if self.won_at is not None and self.turn >= self.won_at + POST_ROUND_TICKS:
@@ -1468,9 +1553,9 @@ class LeagueGame(GroundGame, Game):
             footsteps=list(self.footstep_nodes),walking=sorted(self.walking),friendly_fire=self.friendly_fire,
             blocked=sorted(self.blocked),penetrations=self.penetrations,
             steadiness=[u["steadiness"] for u in self.units],
-            cues=[XY[f["path"][self.turn-f["start"]]] for f in self.flashes],
+            cues=[_flash_trail(f)[self.turn-f["start"]] for f in self.flashes],
             flights=[dict(owner=f["owner"],travel_ticks=len(f["path"])-1,
-                          trail=[XY[n] for n in f["path"][:self.turn-f["start"]+1]])
+                          trail=_flash_trail(f)[:self.turn-f["start"]+1])
                      for f in self.flashes],
             smoke_edges=[dict(seat=uid,pos=XY[node]) for uid,node in self.edge_markers.items()],
             area_flights=[dict(kind=p["kind"],owner=p["owner"],travel_ticks=p["lands"]-p["start"],
