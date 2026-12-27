@@ -131,7 +131,12 @@ class LineupTests(unittest.TestCase):
                 self.assertEqual(guard["hp"],100)
             else:
                 self.assertIn(9691,g.fires)
-                self.assertEqual(guard["hp"],93)
+                self.assertEqual(guard["hp"],100)
+                self.assertTrue(g.observe(6)["me"]["in_fire"])
+                g.step({})
+                self.assertEqual(guard["hp"],100)
+                g.step({})
+                self.assertEqual(guard["hp"],99)
 
     def test_no_steering_through_a_corner_or_legacy_rectangle(self):
         # Short enough for all four kinds and connected by a walking path.

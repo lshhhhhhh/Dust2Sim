@@ -1,6 +1,9 @@
 """Ground motion on navigation edges. Velocities use CS2 units/second."""
 cimport mechanics as mech
 import math
+from collections import deque
+import tagging
+from game import TICK_MS
 import _dust2sim_physics as physics
 from cs2_map import STEP_MS, TRACKS
 from functools import lru_cache
@@ -309,9 +312,45 @@ class GroundGame:
         self.ground_detours={}
         self.yielding={}
         self.relative_moves={}
+        self.pending_tags=deque()
+        self.tags={}
         self.gaze_nodes=[None]*len(self.units)
         for u in self.units:
             u["speed_ups"] = 0.
+
+    def bullet_hit(self, victim, gun, ms):
+        # Capture the actual held item before a switch, pickup or throw.
+        self.pending_tags.append((ms,victim["id"],gun,held_speed(victim)))
+
+    def tag_limits(self, start, states, maximum):
+        # In CS2 the first lower velocity sample is two 64 Hz ticks after
+        # hurt. Switch at the closest ground-step boundary to the midpoint
+        # of the last normal and first reduced velocity samples.
+        boundary=start+STEP_MS/2-(tagging.RESPONSE_MS-tagging.SERVER_MS/2)
+        while self.pending_tags and self.pending_tags[0][0]<=boundary:
+            ms,i,gun,held=self.pending_tags.popleft()
+            self.tags[i]=tagging.hit(self.tags.get(i),ms,gun,held)
+        caps={}
+        for i,tag in tuple(self.tags.items()):
+            factor=tagging.ratio(tag,start)
+            if factor>=1 or not self.units[i]["hp"]:
+                del self.tags[i]
+                continue
+            s=states[i]
+            # Authored airborne tracks retain their measured trajectory.
+            if (s.a,s.b) in JUMP_STEPS or s.node in AIR_NEXT:
+                continue
+            speed=maximum[i]*(WALK_RATIO if i in self.walking else 1.)
+            cap=speed*factor
+            if abs(s.velocity)>cap:
+                states[i]=s._replace(velocity=math.copysign(cap,s.velocity))
+            if i in self.slide_velocity:
+                v=self.slide_velocity[i]
+                length=math.hypot(*v)
+                if length>cap:
+                    self.slide_velocity[i]=tuple(x*cap/length for x in v)
+            caps[i]=speed*tagging.ratio(tag,start+STEP_MS)
+        return caps
 
     def sample_motion(self,offset):
         if self.window is None:
@@ -414,9 +453,10 @@ class GroundGame:
                 self.rails[i]=s.stopped()
                 self.slide_velocity.pop(i,None)
                 del moves[i]
-        for begin in range(0,200,STEP_MS):
+        for begin in range(0,TICK_MS,STEP_MS):
             alive=[u["id"] for u in units if u["hp"]]
             states=self.rails.copy()
+            caps=self.tag_limits(self.turn*TICK_MS+begin,states,maximum) if self.tags or self.pending_tags else None
             starts=self.coords.copy()
             plans=states.copy()
             ends=starts.copy()
@@ -425,6 +465,8 @@ class GroundGame:
                 goal=moves.get(i)
                 limit=maximum[i]
                 cap=limit*(WALK_RATIO if i in self.walking else 1.)
+                if caps:
+                    cap=caps.get(i,cap)
                 detour=self.ground_detours.get(i,(None,{}))[1]
                 if i in self.yielding and goal is not None:
                     _,_,goal,detour=self.yielding[i]
@@ -463,7 +505,7 @@ class GroundGame:
                             plans[uid]=states[uid].stopped()
                             ends[uid]=starts[uid]
                             self.blocked.add(uid)
-            slide_ground.resolve(self,states,plans,starts,ends,alive,moves,maximum)
+            slide_ground.resolve(self,states,plans,starts,ends,alive,moves,maximum,caps)
             # Node transitions happen halfway through a traversal. Record the
             # true sub-tick onset so a replay never treats a step as a jump.
             for i in alive:

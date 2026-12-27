@@ -60,7 +60,7 @@ def project(old,new,p):
     return min(candidates,key=lambda state:math.dist(p,state.point()))
 
 
-def steer(start,old,new,request,goal,previous,maximum,cap,surface):
+def steer(start,old,new,request,goal,previous,maximum,cap,surface,tagged=False):
     """After a glancing hit keep actual velocity and steer towards the same waypoint."""
     base = old.point()
     nominal = new.point()
@@ -112,6 +112,9 @@ def steer(start,old,new,request,goal,previous,maximum,cap,surface):
             change = (dx*desired-vx,dy*desired-vy)
             ratio = min(1.,ACCELERATE*maximum*DT/(math.hypot(*change) or 1.))
             vx,vy = vx+ratio*change[0],vy+ratio*change[1]
+    if tagged and math.hypot(vx,vy)>cap:
+        scale=cap/math.hypot(vx,vy)
+        vx,vy=vx*scale,vy*scale
     delta = ((previous[0]+vx)*.5*DT/SCALE,(previous[1]+vy)*.5*DT/SCALE)
     if (request or goal is not None) and distance<=math.hypot(*delta) and can_walk(start,waypoint):
         return tuple(waypoint), (0.,0.)
@@ -158,7 +161,7 @@ def steer(start,old,new,request,goal,previous,maximum,cap,surface):
     return start,(0.,0.)
 
 
-def resolve(game,states,plans,starts,ends,alive,moves,maximum):
+def resolve(game,states,plans,starts,ends,alive,moves,maximum,caps=None):
     guided = plans.copy()
     guide_ends = ends.copy()
     free = {}
@@ -200,8 +203,11 @@ def resolve(game,states,plans,starts,ends,alive,moves,maximum):
             free[i] = tuple((ends[i][k]-starts[i][k])*SCALE/DT for k in (0,1))
         elif math.dist(starts[i],states[i].point()) > 1e-7:
             cap = maximum[i]*(lateral.WALK_RATIO if i in game.walking else 1.)
+            tagged = caps is not None and i in caps
+            if tagged:
+                cap=caps[i]
             ends[i],free[i] = steer(starts[i],states[i],plans[i],game.relative_moves.get(i),
-                                    moves.get(i),game.slide_velocity.get(i,(0.,0.)),maximum[i],cap,surface(i))
+                                    moves.get(i),game.slide_velocity.get(i,(0.,0.)),maximum[i],cap,surface(i),tagged)
             if (RECOVER_SEAMS and i in moves and ends[i] == starts[i]
                     and guide_ends[i] != states[i].point() and moves[i] != states[i].node):
                 game.blocked.add(i)

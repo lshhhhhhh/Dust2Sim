@@ -132,7 +132,7 @@ def advance(state, order, rejoin, maximum, cap):
             length = edge(state.a, state.b)[0]
             end = 0. if anchor == state.a else length
             pos, speed = drive(state.fraction * length, state.velocity, end,
-                               maximum * WALK_RATIO, maximum, 0., length)
+                                 min(cap, maximum * WALK_RATIO), maximum, 0., length)
             if pos != end:
                 return Rail(state.a, state.b, pos / length, speed), False
             return Rail(anchor, anchor, 0., 0.), False

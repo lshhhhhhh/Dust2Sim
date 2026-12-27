@@ -86,6 +86,25 @@ THROW_TO_GUN = math.ceil(max(weapon_loot.DEPLOY_MS.values()) / TICK_MS)
 THROW_SPEED = 750  # weapons.vdata, m_flThrowVelocity
 FIRE_TICKS = ticks(7.03)
 CT_FIRE_TICKS = ticks(5.5)
+# Modal ticks after ignition on CS2 2000955. Keep the 64 Hz timing for
+# cumulative damage even though the referee resolves areas at 5 Hz.
+FIRE_RAMP_64 = (27,40,53,65,78,91,104,117)
+FIRE_FIRST = ticks(FIRE_RAMP_64[0]/64)
+FIRE_FULL = FIRE_FIRST + len(FIRE_RAMP_64)
+FIRE_PEAK = 8
+FIRE_HP_SCALE = 80  # sixteenths of HP and the friendly 2/5 are both exact
+
+
+def fire_pulse(age):
+    """Fixed point HP by age of the fire, not time inside it."""
+    if age < FIRE_FIRST:
+        return 0
+    if age >= FIRE_FULL:
+        return FIRE_PEAK * FIRE_HP_SCALE
+    # Linear 0 -> 8 HP over two seconds. See docs/hit-response.md.
+    return FIRE_RAMP_64[age-FIRE_FIRST] * FIRE_PEAK * FIRE_HP_SCALE // (2*64)
+
+
 WALK_SPEED = WALK_RATIO
 # CS2 client 2000955, soundevents/game_sounds_{footsteps,weapons}.vsndevts.
 # Ordinary concrete and disarmstart have separate zero-volume endpoints.
@@ -350,6 +369,8 @@ class LeagueGame(GroundGame, Game):
         # A seat learns only patches it physically touches. A new fire on the
         # same node gets a fresh contact set, even before the old one expires.
         self.fire_contacts = {}
+        # Preserve fractional fire loss across pulses and exits in this round.
+        self.fire_remainder = [0] * len(self.units)
         self.in_fire = set()
         self.damage_taken = defaultdict(Counter)
         self.area_events = []
@@ -426,7 +447,7 @@ class LeagueGame(GroundGame, Game):
                                  smoke_spread="sound_spray_v2", smoke_hit_pct="legacy_distance_hint"),
                     movement=dict(lateral=dict(units="CS2",directions=16,sample_spacing=lateral.SPACING,
                                                max_from_anchor=lateral.SPACING*lateral.SAMPLES),run_speed_ups=dict(RUN_SPEED), physics_ms=STEP_MS, replay_sample_ms=STEP_MS, walk_speed_ratio=WALK_SPEED,step_radius=FOOTSTEP_RADIUS,
-                                  knife_speed_ups=KNIFE_SPEED,
+                                  knife_speed_ups=KNIFE_SPEED,bullet_tagging=True,
                                   contact_response="sweep_slide",body_width=WIDTH,body_height=HEIGHT,objective_reach=STEP,
                                   jump_routes=[list(route) for route in JUMP_ROUTES],
                                   sampled_edges=NAV["sampled_edges"]),
@@ -440,6 +461,7 @@ class LeagueGame(GroundGame, Game):
                                  travel_by_kind={**TRAVEL_TICKS,"flash":FLASH_TICKS},
                                  lineups=lineup_table(),throw_policy="recorded_or_clear_arc",
                                  fire_radius=FIRE_RADIUS,fire_ticks=FIRE_TICKS,ct_fire_ticks=CT_FIRE_TICKS,
+                                 fire_first_ticks=FIRE_FIRST,fire_full_ticks=FIRE_FULL,fire_max_hp=FIRE_PEAK,
                                  smoke_ticks=SMOKE_TICKS,smoke_radius=SMOKE_RADIUS,smoke_spots=SMOKE_SPOTS.copy(),
                                  smoke_profile=SMOKE_PROFILE, smoke_center_z=cover.SMOKE_CENTER_Z,
                                  smoke_half_height=cover.SMOKE_HALF_HEIGHT,
@@ -618,6 +640,10 @@ class LeagueGame(GroundGame, Game):
                 self.fire_contacts.pop(n,None)
                 self.area_events.append(dict(kind="extinguish",pos=XY[n],node=n,smoke_node=cloud))
                 self.events.append("烟雾熄灭火区")
+        pulses={}
+        for n,(owner,until) in self.fires.items():
+            lifetime = CT_FIRE_TICKS if self.units[owner]["side"] else FIRE_TICKS
+            pulses[n] = fire_pulse(tick + lifetime - until)
         for u in self.units:
             if not u["hp"] or not self.fires:
                 continue
@@ -626,10 +652,15 @@ class LeagueGame(GroundGame, Game):
                 self.in_fire.add(u["id"])
                 for n in touched:
                     self.fire_contacts.setdefault(n,set()).add(u["id"])
-                # Overlapping patches still inflict only one tick of damage.
-                nearest=min(touched,key=lambda n:(math.dist(XYZ[n],self.coordinate(u)),n))
-                owner=self.fires[nearest][0]
-                damage[u["id"]][owner,"fire"]+=self.scaled_damage(owner,u,7,FRIENDLY_FIRE_SCALE)
+                # A fresh edge cannot cancel an older patch. Only one pulse
+                # per player, nearest source breaks ties as before.
+                source=min(touched,key=lambda n:(-pulses[n],math.dist(XYZ[n],self.coordinate(u)),n))
+                owner=self.fires[source][0]
+                uid=u["id"]
+                raw=self.scaled_damage(owner,u,pulses[source],FRIENDLY_FIRE_SCALE)
+                hp,self.fire_remainder[uid]=divmod(self.fire_remainder[uid]+raw,FIRE_HP_SCALE)
+                if hp:
+                    damage[uid][owner,"fire"]+=hp
         for uid,sources in damage.items():
             victim=self.units[uid]
             before=victim["hp"]
@@ -1428,9 +1459,9 @@ class LeagueGame(GroundGame, Game):
             chance *= max(0., (self.turn-u["blind_until"]) / (u["flash_fade_until"]-u["blind_until"]))
         return chance
 
-    def armored_damage(self, unit, amount, he=0, bullet=0):
-        # Bullets: a quarter on armor. HE: HE_ARMOR_SHARE of its part, as measured in CS2.
-        absorbed = min(unit["armor"], (amount-he-bullet)//4 + round(he*HE_ARMOR_SHARE))
+    def armored_damage(self, unit, amount, he=0, bullet=0, fire=0):
+        # Ballistics already handled bullet armor. Flames bypass it entirely.
+        absorbed = min(unit["armor"], (amount-he-bullet-fire)//4 + round(he*HE_ARMOR_SHARE))
         unit["armor"] -= absorbed
         alive = unit["hp"] > 0
         super().take_damage(unit,amount-absorbed)
@@ -1465,8 +1496,13 @@ class LeagueGame(GroundGame, Game):
         total = sum(sources.values())
         before = victim["hp"]
         self.armored_damage(victim,total,sum(v for (_,kind),v in sources.items() if kind=="he"),
-                            sum(v for (_,kind),v in sources.items() if kind in WEAPONS))
+                            sum(v for (_,kind),v in sources.items() if kind in WEAPONS),
+                            sum(v for (_,kind),v in sources.items() if kind=="fire"))
         lost = before-victim["hp"]
+        if lost and victim["hp"]:
+            for (_,weapon),amount in sources.items():
+                if amount>0 and weapon in WEAPONS:
+                    self.bullet_hit(victim,weapon,max(self.turn*TICK_MS,self.shot_clock))
         credit = max(sources,key=lambda key:(sources[key],-key[0]))
         if not victim["hp"]:
             uid,kind = credit

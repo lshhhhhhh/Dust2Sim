@@ -69,6 +69,50 @@ class HazardFeedback(unittest.TestCase):
         self.assertNotIn(n, g.fires)
         self.assertEqual(self.me()["zones"], [])
 
+    def test_server_ramp_and_armor(self):
+        g, u = self.g, self.u
+        u["armor"]=100
+        g.airborne.append(dict(kind="fire",owner=0,node=self.origin,start=g.turn,lands=g.turn+1))
+        # Full-health 2000955 trace, stationary at ignition (rounded to 200 ms).
+        for hp in [100,100,99,96,93,89,84,78,72,65,57,49]:
+            before=u["hp"]
+            g.step({})
+            me=self.me()
+            self.assertTrue(me["in_fire"])
+            self.assertEqual(me["armor"],100)
+            self.assertEqual(me["hp"],hp)
+            self.assertEqual(me["damage_taken"].get("fire",0),before-hp)
+            self.assertFalse(g.pending_tags or g.tags)
+
+    def test_ct_fire_entry_and_return_do_not_restart_ramp(self):
+        g=self.g
+        place(g,6,self.far)
+        place(g,0,self.far)
+        g.airborne.append(dict(kind="fire",owner=6,node=self.origin,start=g.turn,lands=g.turn+1))
+        for _ in range(10):
+            g.step({})
+        place(g,0,self.origin)
+        g.step({})
+        self.assertEqual(self.me(0)["damage_taken"],{"fire":8})
+        place(g,0,self.far)
+        g.step({})
+        place(g,0,self.origin)
+        g.step({})
+        self.assertEqual(self.me(0)["hp"],84)
+
+    def test_fresh_overlap_does_not_cancel_a_mature_patch(self):
+        g=self.g
+        g.fires[self.node]=(0,g.turn+10)
+        g.airborne.append(dict(kind="fire",owner=1,node=self.origin,start=g.turn,lands=g.turn+1))
+        g.step({})
+        self.assertEqual(self.me()["damage_taken"],{"fire":8})
+
+    def test_mixed_sources_only_he_uses_extra_armor(self):
+        self.u["armor"]=100
+        self.g.apply_combat_damage(self.u,{(0,"he"):20,(1,"fire"):8,(2,"rifle"):9})
+        self.assertEqual((self.u["hp"],self.u["armor"]),(71,92))
+        self.assertEqual(len(self.g.pending_tags),1)
+
     def test_no_advance_warning_or_renewal_leak(self):
         g, n = self.g, self.node
         g.airborne.append(dict(kind="fire", owner=0, node=n, start=g.turn, lands=g.turn+1))
@@ -106,7 +150,7 @@ class HazardFeedback(unittest.TestCase):
         g.step({})
         me = self.me()
         self.assertEqual({z["node"] for z in me["zones"]}, {self.node, self.origin})
-        self.assertEqual(me["damage_taken"], {"fire": 7})
+        self.assertEqual(me["damage_taken"], {"fire": 8})
         self.u["hp"] = 3
         g.step({})
         self.assertEqual(self.me()["damage_taken"], {"fire": 3})
