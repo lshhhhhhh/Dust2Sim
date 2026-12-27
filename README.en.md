@@ -6,6 +6,8 @@ CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Pyt
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins. A 12–12 score ends in a draw by default. Add `--overtime 4` to play up to four MR3 periods.
 
+**2.3.0.dev2** The sound system uses CS2 game data to calibrate gunfire, footstep and defuse ranges. Players can read the weapon, approximate bearing and distance band from `obs["gunshots"]` and decide whether to turn. This applies to Standard and Pro on Dust II and Inferno. [Hearing rules and example](docs/protocol.md#枪声与脚步)
+
 **2.3.0.dev1** Dust II and Inferno now use the same referee, including shooting, cover, sound-guided sprays and grenade flight validation. Dust II remains the default. [Inferno setup and cross-map checks](docs/inferno.md)
 
 **2.2.0** Dust II has 140 throws sampled from match demos. Short direct throws check the map along the flight arc. Long and banked throws require a recorded setup. Read targets from the opening board and stay in position until release. [Lineups and migration](docs/utility.md)

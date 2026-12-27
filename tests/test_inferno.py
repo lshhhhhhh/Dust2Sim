@@ -34,6 +34,34 @@ if __name__ == "__main__" and "--child" in sys.argv:
     from native.utility_tape import utility_track
 
     class Contract(unittest.TestCase):
+        def test_pit_fire_heard_from_balcony_while_facing_away(self):
+            # Bronze R07, shooter at pit and listener at the balcony takeoff.
+            from league import bearing
+            from unittest.mock import patch
+            g = SeatGame(10, 47)
+            for _ in range(BUY_TICKS):
+                g.step({})
+            ct, t = g.units[8], g.units[1]
+            ct.update(pos=4182, gun="rifle", yaw=bearing(4182, 1446))
+            ct["ammo"]["rifle"] = 30
+            t.update(pos=1446, yaw=210)
+            self.assertFalse(g.observe(1)["gunshots"])
+            self.assertTrue(g.sees_player(ct, t))
+            self.assertFalse(g.sees_player(t, ct))
+            with patch.object(g.rng, "random", return_value=1.):
+                for _ in range(5):
+                    frame = g.step({8: dict(action=["shoot", 1])})
+                    if frame["shots"]:
+                        break
+                    self.assertFalse(g.observe(1)["gunshots"])
+            self.assertTrue(frame["shots"])
+            obs = g.observe(1)
+            self.assertEqual(obs["gunshots"], [dict(weapon="M4A4", yaw=45, range="near")])
+            self.assertFalse(obs["footsteps"])
+            self.assertFalse(g.can_target(t, ct))
+            self.assertEqual(t["yaw"], 210)
+            self.assertEqual(t["hp"], 100)
+
         def test_graph(self):
             self.assertEqual(MAP_NAME, "de_inferno")
             self.assertEqual(len(set(SPAWNS[0]+SPAWNS[1])), 10)

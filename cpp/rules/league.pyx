@@ -84,8 +84,39 @@ THROW_TO_GUN = 6
 FIRE_TICKS = ticks(7.03)
 CT_FIRE_TICKS = ticks(5.5)
 WALK_SPEED = WALK_RATIO
-# Convert CS units to the shared simulation grid.
-FOOTSTEP_RADIUS = 800 / SCALE
+# CS2 client 2000955, soundevents/game_sounds_{footsteps,weapons}.vsndevts.
+# Ordinary concrete and disarmstart have separate zero-volume endpoints.
+FOOTSTEP_RADIUS = 1100 / SCALE
+DEFUSE_RADIUS = 2000 / SCALE
+# Unsuppressed shots have a SingleDistant child. Its last knot is NONZERO.
+# Use the broadcast limit for that layer, not the end of the primary curve.
+GUN_BROADCAST = 9000 / SCALE
+GUN_BLEND_START = 800 / SCALE
+GUN_MAIN_END = {
+    "AK-47": 2500 / SCALE, "M4A4": 2500 / SCALE, "AWP": 2800 / SCALE,
+    "Desert Eagle": 2500 / SCALE, "Glock-18": 2500 / SCALE,
+    "MAC-10": 2500 / SCALE, "MP9": 2500 / SCALE,
+    "USP-S": 1400 / SCALE,  # SilencedShot ends at zero with no distant layer.
+}
+GUN_SECTORS = len(lateral.DIRECTIONS)
+
+
+def gunshot_cue(weapon, source, listener):
+    """Lossy direction in the existing look convention, no speaker or aim target."""
+    # Both the CS2 muzzle event and the listener's eye are 60 units above the feet.
+    distance = math.dist(source, listener)
+    main = GUN_MAIN_END[weapon]
+    if distance >= (main if weapon == "USP-S" else GUN_BROADCAST):
+        return None
+    band = "near" if distance <= GUN_BLEND_START else "mid" if distance < main else "far"
+    dx, dy = source[0] - listener[0], source[1] - listener[1]
+    yaw = None
+    if dx or dy:
+        sector = round(math.atan2(dy, dx) * GUN_SECTORS / math.tau) % GUN_SECTORS
+        yaw = round(360 * sector / GUN_SECTORS) % 360
+    return dict(weapon=weapon, yaw=yaw, range=band)
+
+
 DEFUSE_SOUND_TICKS = ticks(4)
 SMOKE_SOUND_HIT_CAP = .25
 SMOKE_SOUND_HIT_FLOOR = .05
@@ -337,6 +368,7 @@ class LeagueGame(GroundGame, Game):
         self.friendly_fire = []
         self.walking = set()
         self.footstep_nodes = {}
+        self.gunshots = [{} for _ in self.units]
         # Private snapshots taken at the instant a CT starts a new defuse.
         self.defuse_sounds = [{} for _ in self.units]
         self.buy_receipts = []
@@ -377,7 +409,11 @@ class LeagueGame(GroundGame, Game):
                     fire_cycle_ms={k:w.cycle_ms for k,w in WEAPONS.items()},
                     timing=dict(buy_ticks=BUY_TICKS, round_ticks=ROUND_TICKS, post_round_ticks=POST_ROUND_TICKS, fuse_ticks=FUSE_TICKS, plant_ticks=PLANT_TICKS,
                                 defuse_ticks=DEFUSE_TICKS, kit_defuse_ticks=KIT_DEFUSE_TICKS),
-                    hearing=dict(defuse_radius=FOOTSTEP_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS,
+                    hearing=dict(defuse_radius=DEFUSE_RADIUS,defuse_sound_ticks=DEFUSE_SOUND_TICKS,
+                                 sound_build=2000955, gunshot_sectors=GUN_SECTORS,
+                                 gunshot_near=GUN_BLEND_START, gunshot_main_end=GUN_MAIN_END.copy(),
+                                 gunshot_radius={name: end if name=="USP-S" else GUN_BROADCAST
+                                                 for name,end in GUN_MAIN_END.items()},
                                  smoke_hit_cap_pct=100*SMOKE_SOUND_HIT_CAP,
                                  smoke_hit_floor_pct=100*SMOKE_SOUND_HIT_FLOOR,
                                  smoke_hit_range_cs=SMOKE_SOUND_RANGE,
@@ -498,6 +534,7 @@ class LeagueGame(GroundGame, Game):
             u["smoke_cues"] = self.smoke_cues(self.units[u["id"]])
             u["zones"] = self.visible_zones(self.units[u["id"]])
             u["footsteps"] = self.heard_steps(self.units[u["id"]], state["seen"][u["id"]])
+            u["gunshots"] = self.heard_gunshots(actor)
             u["defuse_sounds"] = self.heard_defuses(self.units[u["id"]])
             u["has_c4"] = self.winner is None and u["id"] == self.c4_carrier
             if self.knows_dropped_c4(self.units[u["id"]]):
@@ -878,6 +915,8 @@ class LeagueGame(GroundGame, Game):
         self.exit_watches = {}
         self.walking.clear()
         self.footstep_nodes.clear()
+        for reports in self.gunshots:
+            reports.clear()
         self.angle_watches.clear()
         for u in units:
             uid, pos = u["id"], u["pos"]
@@ -987,7 +1026,28 @@ class LeagueGame(GroundGame, Game):
         return [dict(id=uid,side=self.units[uid]["side"],node=node,pos=XY[node],hit_pct=0)
                 for uid,node in self.footstep_nodes.items()
                 if self.units[uid]["hp"] and self.units[uid]["side"] != listener["side"]
-                and uid not in visible_ids and math.dist(XYZ[node],XYZ[listener["pos"]]) <= FOOTSTEP_RADIUS]
+                and uid not in visible_ids and math.dist(self.coordinate(self.units[uid]), self.coordinate(listener)) < FOOTSTEP_RADIUS]
+
+    def record_gunshot(self, shooter):
+        # Called at the firing sub-tick. Later movement, pickup and death must
+        # not relocate, recolor or erase the already emitted report.
+        uid = shooter["id"]
+        weapon = WEAPONS[shooter["gun"]].names[weapon_side(shooter)]
+        for other in self.units:
+            if not other["hp"] or other["side"] == shooter["side"]:
+                continue
+            listener = other["id"]
+            reports = self.gunshots[listener]
+            if uid not in reports:
+                cue = gunshot_cue(weapon, self.coords[uid], self.coords[listener])
+                if cue is not None:
+                    reports[uid] = cue
+
+    def heard_gunshots(self, listener):
+        if not listener["hp"]:
+            return []
+        # Never serialize the deduplication key or order cues by seat number.
+        return [cue.copy() for cue in self.gunshots[listener["id"]].values()]
 
     def covers_angle(self, actor, heading, node):
         distance = math.dist(self.coordinate(actor)[:2],XY[node])
@@ -1284,6 +1344,7 @@ class LeagueGame(GroundGame, Game):
         self.shot_points.append(point)
         self.smoke_axes.append(axis)
         self.shots.append([uid,first["id"] if first else v["id"],self.coords[uid][:2],floor[:2],hit])
+        self.record_gunshot(u)
         self.shot_hitgroups.append(None)
         if not hit:
             return True
@@ -1441,7 +1502,7 @@ class LeagueGame(GroundGame, Game):
                     node = ct["pos"]
                     self.events.append(f'{ct["id"]} 号开始拆包 · {self.site} 点')
                     for attacker in self.units[:5]:
-                        if attacker["hp"] and math.dist(XYZ[attacker["pos"]],XYZ[node]) <= FOOTSTEP_RADIUS:
+                        if attacker["hp"] and math.dist(self.coordinate(attacker),self.coordinate(ct)) < DEFUSE_RADIUS:
                             self.defuse_sounds[attacker["id"]][ct["id"]] = (node,self.turn+DEFUSE_SOUND_TICKS)
         for u in self.units:
             if u["hp"] and u["reload_at"] == self.turn:

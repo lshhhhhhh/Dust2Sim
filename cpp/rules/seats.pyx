@@ -88,6 +88,7 @@ class SeatGame(LeagueGame):
                 contacts.append(dict(sound,source="defuse_sound",has_c4=False,
                                      exposure=0,speed=0.))
         obs = dict(turn=self.turn, phase="buy" if self.turn < BUY_TICKS else "live", footsteps=footsteps,
+                    gunshots=self.heard_gunshots(me),
                     me=own, captain_id=captain, teammates=teammates, contacts=contacts, radio=self.inboxes[seat],
                     killfeed=[event.copy() for event in self.killfeed],
                     dropped_c4=self.dropped_c4 if self.knows_dropped_c4(me) else None,
