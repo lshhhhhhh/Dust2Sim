@@ -21,7 +21,7 @@
 |---|---:|---|
 | 烟雾弹 | 48 | 40 个不同落点，均有专服体积样本 |
 | 闪光弹 | 36 | 录像的三维爆点 |
-| 燃烧弹 | 32 | 经校验的起火节点 |
+| 燃烧弹 | 32 | 职业赛录像中各火点的三维位置和扩散时间，详见[火区测量](fire-cells.md) |
 | 手雷 | 24 | 录像的三维爆点 |
 
 - `demo` 为源录像 SHA-256 的前 16 位，`release` 为原始出手 tick。`support` 是附近起止组合的样本数。`anchor` 是代表起点，`sources` 为可用站位。两队分别从出生区域出发都可以到达全部 841 个不同站位，共 1,113 个路线与站位组合。
@@ -38,6 +38,7 @@ $files = Get-ChildItem -LiteralPath D:/demos/dust2 -File -Filter *.dem
 $demos = $files.FullName
 python tools/maps/extract_utility.py .cache/throws @demos
 python tools/maps/build_utility.py .cache/throws .cache/throws-candidate.json
+python tools/maps/bake_fire.py .cache/throws-candidate.json .cache/throws-measured.json --demos .cache/fire-demos
 ```
 
 检查候选表的站位、飞行时间和烟雾落点，确认后更新 `dust2_throws.json`。新落点须按[采样说明](smoke-volumes.md)补录。保留 `tools/maps/dust2_smoke_anchors.json` 中的历史落点。执行以下测试核对可达性、起手与取消、实际生效、回放和烟雾体积。

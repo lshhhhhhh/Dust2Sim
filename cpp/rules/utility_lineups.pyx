@@ -23,6 +23,14 @@ LINEUPS = {key: Lineup(r["label"], r["kind"], r["target"], r["travel_ticks"],
            for key, r in _RECORDS.items()}
 
 
+@lru_cache(maxsize=256)
+def burn_pattern(name, ct):
+    """Measured point births on the 64 Hz server clock, in map coordinates."""
+    data = _RECORDS[name]["burn"]["CT" if ct else "T"]
+    ox, oy = PACK.origin
+    return tuple((tick, ((x-ox)/SCALE, (oy-y)/SCALE, z/SCALE)) for tick, x, y, z in data)
+
+
 @lru_cache(maxsize=512)
 def world_track(name):
     return tuple(tuple(p) for p in _RECORDS[name]["track"])

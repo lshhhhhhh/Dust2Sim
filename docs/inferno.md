@@ -32,7 +32,7 @@ python cs2sim.py scrim --map inferno --pro --strict --rounds 1 --seed 100 --repl
 | 燃烧弹 | 28 | 32 |
 | 手雷 | 20 | 24 |
 
-Inferno 的 97 条轨迹中，62 条取自职业赛录像，按地图节点做了对齐。另 35 条是根据出手位、落点和碰撞网格计算的弹道，包括石板闪的地面反弹。表里用 `demo` 或 `model` 标明来源。计算轨迹通过模拟器的几何和回放检查，尚未逐颗在 CS2 专服复投。新增投掷必须重新检查整条轨迹。
+Inferno 的 97 条轨迹中，62 条取自职业赛录像，7 条燃烧弹轨迹来自 CS2 专服复投，另 28 条由出手位、落点和碰撞网格计算，包括石板闪的地面反弹。表里用 `demo` 或 `model` 标明来源。28 颗预制火都附有[火点与扩散时间](fire-cells.md)。`B_FIRST_FIRE` 是一二箱连烧火，`B_SECOND_FIRE` 是二箱后火。
 
 使用相同的本地录像和离线分析依赖时，可以重建候选表。两个地图的提取目录请分开。
 
@@ -40,6 +40,7 @@ Inferno 的 97 条轨迹中，62 条取自职业赛录像，按地图节点做�
 $demos = Get-ChildItem .\demos\inferno\*.dem
 python tools/maps/extract_utility.py --map inferno .cache/inferno-throws $demos.FullName
 python tools/maps/build_inferno_utility.py .cache/inferno-throws .cache/inferno-candidate.json
+python tools/maps/bake_fire.py .cache/inferno-candidate.json .cache/inferno-measured.json --demos .cache/fire-demos --server .cache/server.json
 ```
 
 ## 升级前检查

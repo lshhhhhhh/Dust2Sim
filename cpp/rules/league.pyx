@@ -22,7 +22,7 @@ from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRIC
                      new_half, purchase, wallet, weapon_side)
 from cs2_map import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance,
                        exposure_percent, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
-from utility_lineups import LINEUPS, find_lineup, lineup_table, sampled_track, world_track
+from utility_lineups import LINEUPS, find_lineup, lineup_table, sampled_track, world_track, burn_pattern
 
 
 POST_ROUND_TICKS = ticks(5)
@@ -72,7 +72,9 @@ def he_damage(distance):
         if d <= b:
             return round(mech.between(d,a,va,b,vb))
     return 0
-FIRE_RADIUS = 28
+FIRE_RADIUS = 28  # Unrecorded direct throws only.
+# Fitted to victim hulls and controls at the same GOTV damage events.
+CELL_REACH = 61 / SCALE
 SMOKE_EXTINGUISH_RADIUS = 24
 # Decision ticks after detonation, fraction of the opaque semi-axes. Keep the
 # original entity lifetime and the native detonation clock independent.
@@ -344,6 +346,57 @@ def smoke_touches_fire(cloud, fire):
                for node in range(len(XYZ)))
 
 
+@lru_cache(maxsize=65536)
+def cell_touches(cell, feet):
+    # A growing plume extends up from the recorded surface. Test the sphere
+    # at its top against the player's actual hull, then reject a solid divider.
+    dx = max(0., abs(feet[0]-cell[0])-RADIUS)
+    dy = max(0., abs(feet[1]-cell[1])-RADIUS)
+    dz = max(0., feet[2]-cell[2]-HEIGHT, cell[2]-feet[2])
+    if dx*dx + dy*dy + dz*dz > CELL_REACH**2:
+        return False
+    return cover.clear((cell[0], cell[1], cell[2]+BODY_CENTRE),
+                       (feet[0], feet[1], feet[2]+BODY_CENTRE))
+
+
+@lru_cache(maxsize=16384)
+def smoke_touches_cell(cloud, cell):
+    return (math.dist(XYZ[cloud], cell) <= SMOKE_EXTINGUISH_RADIUS and
+            cover.clear(cover.eye(XYZ[cloud]), cover.eye(cell)))
+
+
+class BurnField:
+    """Per-throw state. Only the immutable measurement is shared between games."""
+    def __init__(self, name, ct, start):
+        self.name = name
+        self.start = start
+        self.pattern = burn_pattern(name, ct)
+        self.extinguished = set()
+        self.cells = ()
+
+    def advance(self, tick, smoke):
+        age_ms = (tick-self.start)*TICK_MS
+        cells = []
+        last_cloud = None
+        for onset, point in self.pattern:
+            if onset*1000 > age_ms*64:
+                break
+            if point in self.extinguished:
+                continue
+            for cloud, end in smoke.items():
+                if end > tick and smoke_touches_cell(cloud, point):
+                    self.extinguished.add(point)
+                    last_cloud = cloud
+                    break
+            else:
+                cells.append(point)
+        self.cells = tuple(cells)
+        return None if cells else last_cloud
+
+    def touches(self, feet):
+        return any(cell_touches(point, feet) for point in self.cells)
+
+
 class LeagueGame(GroundGame, Game):
     round_ticks = ROUND_TICKS + BUY_TICKS
 
@@ -366,6 +419,7 @@ class LeagueGame(GroundGame, Game):
         self.airborne = []
         self.throw_events = []
         self.fires = {}
+        self.burn_fields = {}
         # A seat learns only patches it physically touches. A new fire on the
         # same node gets a fresh contact set, even before the old one expires.
         self.fire_contacts = {}
@@ -461,6 +515,7 @@ class LeagueGame(GroundGame, Game):
                                  travel_by_kind={**TRAVEL_TICKS,"flash":FLASH_TICKS},
                                  lineups=lineup_table(),throw_policy="recorded_or_clear_arc",
                                  fire_radius=FIRE_RADIUS,fire_ticks=FIRE_TICKS,ct_fire_ticks=CT_FIRE_TICKS,
+                                 fire_cell_reach=CELL_REACH,
                                  fire_first_ticks=FIRE_FIRST,fire_full_ticks=FIRE_FULL,fire_max_hp=FIRE_PEAK,
                                  smoke_ticks=SMOKE_TICKS,smoke_radius=SMOKE_RADIUS,smoke_spots=SMOKE_SPOTS.copy(),
                                  smoke_profile=SMOKE_PROFILE, smoke_center_z=cover.SMOKE_CENTER_Z,
@@ -587,6 +642,9 @@ class LeagueGame(GroundGame, Game):
         landed=[p for p in self.airborne if tick >= p["lands"]]
         self.airborne=[p for p in self.airborne if tick < p["lands"]]
         self.fires={n:f for n,f in self.fires.items() if f[1]>tick}
+        for n in tuple(self.burn_fields):
+            if n not in self.fires:
+                del self.burn_fields[n]
         for n in tuple(self.fire_contacts):
             if n not in self.fires:
                 del self.fire_contacts[n]
@@ -611,6 +669,10 @@ class LeagueGame(GroundGame, Game):
             if kind=="fire":
                 duration = CT_FIRE_TICKS if self.units[owner]["side"] else FIRE_TICKS
                 self.fires[n]=(owner,tick+duration)
+                if p.get("lineup"):
+                    self.burn_fields[n]=BurnField(p["lineup"],self.units[owner]["side"],tick)
+                else:
+                    self.burn_fields.pop(n,None)
                 self.fire_contacts.pop(n,None)
             elif kind=="he":
                 affected={}
@@ -633,10 +695,14 @@ class LeagueGame(GroundGame, Game):
                         affected[u["id"]]=amount
                 event["affected"]=affected
         for n in list(self.fires):
-            cloud=next((c for c,until in self.smoke.items()
-                        if until>tick and smoke_touches_fire(c,n)),None)
+            if n in self.burn_fields:
+                cloud=self.burn_fields[n].advance(tick,self.smoke)
+            else:
+                cloud=next((c for c,until in self.smoke.items()
+                            if until>tick and smoke_touches_fire(c,n)),None)
             if cloud is not None:
                 del self.fires[n]
+                self.burn_fields.pop(n,None)
                 self.fire_contacts.pop(n,None)
                 self.area_events.append(dict(kind="extinguish",pos=XY[n],node=n,smoke_node=cloud))
                 self.events.append("烟雾熄灭火区")
@@ -647,7 +713,8 @@ class LeagueGame(GroundGame, Game):
         for u in self.units:
             if not u["hp"] or not self.fires:
                 continue
-            touched=[n for n in self.fires if self.affected_at(n,u,FIRE_RADIUS)]
+            touched=[n for n in self.fires if (self.burn_fields[n].touches(tuple(self.coordinate(u)))
+                     if n in self.burn_fields else self.affected_at(n,u,FIRE_RADIUS))]
             if touched:
                 self.in_fire.add(u["id"])
                 for n in touched:
@@ -1690,6 +1757,9 @@ class LeagueGame(GroundGame, Game):
             area_flights=[dict(kind=p["kind"],owner=p["owner"],travel_ticks=p["lands"]-p["start"],
                                trail=p["path"][:self.turn-p["start"]+1])
                           for p in self.airborne],
-            fires=[dict(pos=XY[n],node=n,until=until) for n,(_,until) in self.fires.items()],
+            fires=[dict(pos=XY[n],node=n,until=until,
+                        **(dict(lineup=self.burn_fields[n].name,
+                                cells=[[round(c,4) for c in p] for p in self.burn_fields[n].cells])
+                           if n in self.burn_fields else {})) for n,(_,until) in self.fires.items()],
             area_events=self.area_events,area_damage=self.area_damage,throw_events=self.throw_events,
             bursts=self.flash_events, **({"buy_receipts": self.buy_receipts, "shop_trades": self.shop_trades} if 0 < self.turn <= BUY_TICKS else {}))
