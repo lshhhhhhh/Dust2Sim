@@ -224,21 +224,29 @@ class SmokeDefuseTests(unittest.TestCase):
         self.assertGreater(rates[1],rates[2])
 
     def test_motion_is_continuous_and_recovery_does_not_reset_the_tap(self):
-        from sound_spray import SoundSpray
+        from sound_spray import SoundSpray, weapon_profile
+        from spray_profile import TRACKS, PULL
         from statistics import median
         start,tap=(0.,0.,60/SCALE),(400/SCALE,0.,0.)
+        # A 100 ms interval, even across a splice, cannot move the hand
+        # faster than the steepest recorded stroke. The axis also includes
+        # the uncorrected portion of the change in horizontal recoil.
+        sweep_limit=max(100*abs(x)/dt for track in TRACKS for dt,x,_ in track)
+        recoil=[weapon_profile("rifle",0,i)[0] for i in range(20)]
         delta=[]
         for seed in range(128):
             spray=SoundSpray(seed,start,tap)
             fixed=spray.anchor
             seq=[spray.shoot(start,"rifle",0,100*i,100,i) for i in range(20)]
             angles=[math.degrees(math.atan2(a[1],a[0])) for a,_ in seq]
-            delta.extend(abs(x-y) for x,y in zip(angles,angles[1:]))
+            for i,(x,y) in enumerate(zip(angles,angles[1:])):
+                rest=(1-PULL[0])*(recoil[i+1]-recoil[i])
+                self.assertLessEqual(abs(y-x+rest),sweep_limit+1e-8)
+                delta.append(abs(y-x))
             self.assertTrue(all(a!=b for a,b in seq))
             axis,_=spray.shoot(start,"rifle",0,3000,100,0)
             self.assertEqual(axis,seq[0][0])
             self.assertEqual(fixed,spray.anchor)
-        self.assertLess(max(delta),5)
         self.assertTrue(.1<median(delta)<1.8)
 
     def test_a_feint_never_modifies_pre_spread_aim_or_rays(self):

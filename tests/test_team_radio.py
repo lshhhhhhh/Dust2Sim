@@ -49,8 +49,8 @@ class TeamRadio(unittest.TestCase):
         for i, u in enumerate(g.units):
             expected = [m for m in messages if m["sender"] != i and m["sender"] // 5 == i // 5]
             self.assertEqual(json.loads(g.encode(i))["radio"], expected)
-            distraction = g.turn + RADIO_PENALTY_TICKS if u["hp"] else 0
-            self.assertEqual(u["distracted_until"], distraction)
+            self.assertEqual(RADIO_PENALTY_TICKS, 0)
+            self.assertEqual(u["distracted_until"], 0)
         g.step({})
         self.assertFalse(any(g.observe(i)["radio"] for i in range(10)))
 

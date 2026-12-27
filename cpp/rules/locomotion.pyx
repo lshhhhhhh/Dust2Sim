@@ -14,6 +14,16 @@ from cs2_map import AIR_NEXT, EDGES, JUMP_STEPS, JUMP_TAKEOFF, XYZ, routing
 RUN_SPEED = {"pistol": (240,240), "smg": (240,240), "rifle": (215,225), "awp": (200,200),
              "deagle": (230,230)}
 KNIFE_SPEED = 250
+# CS2 2000955 weapons.vdata, m_flMaxSpeed for all five utility items.
+GRENADE_SPEED = 245
+
+
+def held_speed(u):
+    if u.get("throwing"):
+        return GRENADE_SPEED
+    return KNIFE_SPEED if u.get("knife") else RUN_SPEED[u["gun"]][weapon_side(u)]
+
+
 WALK_RATIO = .52
 ACCELERATE = 5.5
 FRICTION = 5.2
@@ -358,7 +368,7 @@ class GroundGame:
                 self.coords[i]=tuple(XYZ[u["pos"]])
                 self.slide_velocity.pop(i,None)
                 self.contact_chords.pop(i,None)
-            maximum[i]=KNIFE_SPEED if u.get("knife") else RUN_SPEED[u["gun"]][weapon_side(u)]
+            maximum[i]=held_speed(u)
         last_blocked=self.blocked
         self.blocked=set()
         for i in tuple(self.ground_detours):

@@ -59,6 +59,9 @@ class DeagleTests(unittest.TestCase):
         for _ in range(BUY_TICKS-1):
             self.tick({})
         self.assertEqual(self.tick({0: ["switch"]})["kit"][0][1:3], ["deagle", 7])
+        self.assertEqual(self.tick({0: ["switch"]})["kit"][0][1:3], ["deagle", 7])
+        while self.game.turn < self.units[0]["ready"]:
+            self.tick({})
         self.assertEqual(self.tick({0: ["switch"]})["kit"][0][1:3], ["rifle", 30])
 
     def test_handoff_ammo_and_primary_survive(self):
@@ -119,7 +122,7 @@ class DeagleTests(unittest.TestCase):
         self.assertEqual(ledger.read((4,"deagle"), name, 250), (0.,0.))
 
     def test_first_shot_deadline_reaches_the_live_round(self):
-        for gun,expected in (("pistol",313),("deagle",352)):
+        for gun,expected in (("pistol",309),("deagle",345)):
             game, u, _ = encounter()
             if gun=="deagle":
                 equip_sidearm(u,gun)
@@ -145,7 +148,7 @@ class DeagleTests(unittest.TestCase):
         self.assertEqual(game.sequence.ledger.records[0,"deagle"][1], times[-1])
         self.assertEqual(u["ammo"]["deagle"], 0)
         game.step({0:dict(action=["reload"])})
-        for _ in range(6):
+        for _ in range(10):
             game.step({})
         self.assertEqual((u["ammo"]["deagle"], u["reserve"]["deagle"]), (7,14))
 

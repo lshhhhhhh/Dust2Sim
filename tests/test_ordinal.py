@@ -121,7 +121,7 @@ class OrdinalTests(unittest.TestCase):
             self.assertAlmostEqual(game.body_chance(u,v,None),adjust(.37,hit))
             self.assertLessEqual(game.body_chance(u,v,None,ignore_smoke=True),.37)
             u["distracted_until"]=game.turn+1
-            self.assertAlmostEqual(game.body_chance(u,v,None),.8*adjust(.37,hit))
+            self.assertAlmostEqual(game.body_chance(u,v,None),adjust(.37,hit))
         self.assertEqual(game.shot_locations(u,v),weights(original,head))
         self.assertIs(game.shot_locations(u,v,ignore_smoke=True),original)
         self.assertIs(game.shot_locations(u,game.units[1]),original)

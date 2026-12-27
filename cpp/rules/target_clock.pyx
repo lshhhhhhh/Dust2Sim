@@ -22,6 +22,13 @@ class Focus:
 
 def delay(config,gap,distance,gun=None):
     """Median first-action time. Stay within the observed one-second window."""
+    if gun=="awp_peek" and "awp_hold" in config:
+        return round(config["awp_hold"]["moving_median_ms"])
+    if gun=="awp" and "awp_hold" in config:
+        clock=config["awp_hold"]
+        base,dist,angle=clock["params_ms"]
+        value=base+dist*math.log2(max(80.,min(3000.,distance))/748.)+angle*math.log1p(min(5.,gap))
+        return round(max(clock["min_ms"],min(clock["max_ms"],value)))
     if config["model"]=="fixed":
         z=config["params"][0]
     else:

@@ -36,9 +36,9 @@ class KnifeTest(unittest.TestCase):
         frames=[game.frame(),game.step({0:dict(action=["buy","awp"])})]
         for _ in range(BUY_TICKS-1):
             frames.append(game.step({}))
-        for op in ("knife","switch","switch"):
+        for op in ("knife","switch","switch","wait","wait","wait","wait","switch","switch"):
             frames.append(game.step({0:dict(action=[op])}))
-        self.assertEqual([f["kit"][0][1] for f in frames[-3:]],["awp","awp","pistol"])
+        self.assertEqual([f["kit"][0][1] for f in frames[-9:]],["awp"]*8+["pistol"])
         self.assertEqual(game.units[0]["primary"],"awp")
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"native"))
         try:
@@ -47,4 +47,4 @@ class KnifeTest(unittest.TestCase):
             sys.path.pop(0)
         row=dict(header=game.header(),frames=frames,round_score=[0,0],reason="test")
         clip,_,_=stage_round(dict(teams=["T","CT"],rounds=[row]),1,0,None,{},source_frames=frames)
-        self.assertEqual([f["guns"][0] for f in clip[-3:]],["weapon_knife","weapon_awp","weapon_glock"])
+        self.assertEqual([f["guns"][0] for f in clip[-9:]],["weapon_knife"]+["weapon_awp"]*7+["weapon_glock"])

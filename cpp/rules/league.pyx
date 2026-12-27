@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 from bodies import EYE, HEIGHT, RADIUS, WIDTH, bullet_entry
 
-from locomotion import GroundGame, Rail, RUN_SPEED, KNIFE_SPEED, STEP_MS, WALK_RATIO
+from locomotion import GroundGame, Rail, RUN_SPEED, KNIFE_SPEED, GRENADE_SPEED, STEP_MS, WALK_RATIO
 from game import (Game, C4_DETONATED, ROUND_TIME_EXPIRED, TICK_MS, ROUND_TICKS, FUSE_TICKS, PLANT_TICKS, DEFUSE_TICKS,
                   KIT_DEFUSE_TICKS, SMOKE_TICKS, distance2, ticks)
 from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRICES, WEAPONS, magazine, HIT_LOCATIONS, bullet_damage, issue_ammo,
@@ -80,7 +80,10 @@ SMOKE_PROFILE = ((0, 0.), (2, 0.), (3, .45), (4, .8), (5, 1.),
                  (99, 1.), (101, .8), (104, .4), (105, 0.), (SMOKE_TICKS, 0.))
 THROW_WINDUP = 6
 THROW_REDRAW = 1
-THROW_TO_GUN = 6
+# Compatibility field for scripts waiting whole ticks for any firearm.
+# Individual release times use the deployed weapon, as for ordinary switches.
+THROW_TO_GUN = math.ceil(max(weapon_loot.DEPLOY_MS.values()) / TICK_MS)
+THROW_SPEED = 750  # weapons.vdata, m_flThrowVelocity
 FIRE_TICKS = ticks(7.03)
 CT_FIRE_TICKS = ticks(5.5)
 WALK_SPEED = WALK_RATIO
@@ -202,7 +205,7 @@ def _direct(kind, feet, target, duration):
     seconds = flight*TICK_MS/1000
     lift = 160*seconds**2/SCALE
     velocity = ((end[0]-start[0])/seconds,(end[1]-start[1])/seconds,(end[2]-start[2]+lift)/seconds)
-    if math.hypot(*velocity)*SCALE > 750:
+    if math.hypot(*velocity)*SCALE > THROW_SPEED:
         return ()
     dx,dy = end[0]-start[0],end[1]-start[1]
     radius = 2/SCALE
@@ -302,7 +305,7 @@ def gun_ready_at(unit):
 
 
 def throw_ready_at(unit):
-    return max(unit["ready"], unit["hands_after_throw"])
+    return max(unit["ready"], unit["hands_after_throw"], unit.get("weapon_action_turn", 0))
 
 
 def throw_status(unit):
@@ -399,6 +402,9 @@ class LeagueGame(GroundGame, Game):
         return dict(super().header(), rules="league", rules_version=21, rules_revision=RULES_REVISION, prices=PRICES,side_prices=dict(T=SIDE_PRICES[0],CT=SIDE_PRICES[1]),
                     fire_contact=True, damage_taken=True,
                     pickup=dict(reach=STEP,auto_empty_primary=True,action="pickup",draw_ticks=weapon_loot.DRAW_TICKS),
+                    weapon_timing=dict(build=2000955,deploy_ms=weapon_loot.DEPLOY_MS.copy(),
+                                       grenade_speed_ups=GRENADE_SPEED,
+                                       reload_ms=weapon_loot.RELOAD_MS.copy(),reserve_as_clips=True),
                     magazines={k:dict(T=w.magazines[0],CT=w.magazines[1]) for k,w in WEAPONS.items()},
                     reserve_ammo={k:dict(T=w.reserve_clips[0]*w.magazines[0],CT=w.reserve_clips[1]*w.magazines[1])
                                   for k,w in WEAPONS.items()},mid_doors=MID_DOORS,
@@ -852,7 +858,7 @@ class LeagueGame(GroundGame, Game):
         u["throwing"] = dict(kind=kind, requested=requested, target=target, release=release,
                              feet=kind=="smoke" and args[1:]==["feet"])
         u["hands_after_throw"] = release + THROW_REDRAW
-        u["gun_after_throw"] = release + THROW_TO_GUN
+        u["gun_after_throw"] = release + (THROW_REDRAW if u.get("knife") else weapon_loot.switch_delay(u))
         self.throw_events.append(dict(phase="prepare",kind=kind,owner=u["id"],at=self.turn))
 
     def release_throws(self):
@@ -867,7 +873,7 @@ class LeagueGame(GroundGame, Game):
             solution = None if not u["hp"] or self.airborne_thrower(u) else throw_solution(kind,u["pos"],target,feet)
             if not solution:
                 self.throw_events.append(dict(phase="cancel",kind=kind,owner=uid,at=self.turn))
-                u["hands_after_throw"] = u["gun_after_throw"] = self.turn
+                u["hands_after_throw"] = u["gun_after_throw"] = u["change_after_throw"] = self.turn
                 continue
             # Set the clock from the revalidated release position, never the
             # position six ticks ago. A moving throw can change setups.
@@ -888,6 +894,12 @@ class LeagueGame(GroundGame, Game):
                     flight["requested_node"] = pending["requested"]
                 self.airborne.append(flight)
                 u[kind] = False
+            # Immediate re-equip, observed at grenade_thrown in GOTV. A chained
+            # grenade can interrupt this draw. Never lock the hands on cancel.
+            if not u.get("knife"):
+                delay = weapon_loot.DEPLOY_MS[WEAPONS[u["gun"]].names[weapon_side(u)]]
+                self.next_shot_ms[uid] = max(self.next_shot_ms[uid], self.turn*TICK_MS + delay)
+                u["change_after_throw"] = self.turn + math.ceil(delay/TICK_MS)
             self.events.append(f"{uid} 号投出{AREA_NAMES.get(kind,'闪光弹')}")
             self.throw_events.append(dict(phase="release",kind=kind,owner=uid,at=self.turn,node=target,world_track=track,**extra))
 
@@ -925,15 +937,20 @@ class LeagueGame(GroundGame, Game):
                 # Committed traversal, including when a player requests a stop or shot.
                 orders[uid] = ["move", AIR_NEXT.get(pos,self.rails[uid].b)]
             op, *args = orders.get(uid, ["wait"])
+            # Only bullets can be scheduled partway through the decision tick.
+            change_ready = (not u["reload_at"] and gun_ready_at(u) <= self.turn
+                            and u.get("change_after_throw", 0) <= self.turn
+                            and u.get("weapon_action_turn", 0) <= self.turn)
             # The knife is a movement stance. Keep gun, ammo and inventory intact.
-            # Both drawing and stowing take one decision, even on pistol rounds.
+            # Knife is movement-only. Switching back deploys the actual firearm.
             if op == "knife" or (u.get("knife") and op == "switch"):
-                if not u["reload_at"] and gun_ready_at(u) <= self.turn:
+                if change_ready:
                     if op == "switch":
                         u.pop("knife")
+                        weapon_loot.lock_weapon(self, u)
                     elif not u.get("knife"):
                         u["knife"] = True
-                    u["ready"] = self.turn + (weapon_loot.switch_delay(u) if op == "switch" else 1)
+                        u["ready"] = self.turn + 1
                 orders[uid] = ["wait"]
                 op, args = "wait", []
             if u.get("knife") and op in ("shoot", "reload"):
@@ -1005,13 +1022,13 @@ class LeagueGame(GroundGame, Game):
                 orders[uid] = ["move", args[0]]
             elif op in REACH_BY_KIND and args:
                 self.start_throw(u,op,args)
-            elif op == "reload" and not u["reload_at"] and gun_ready_at(u) <= self.turn:
+            elif op == "reload" and change_ready:
                 gun = u["gun"]
                 if u["ammo"][gun] < magazine(gun,weapon_side(u)) and u["reserve"][gun]:
-                    u["reload_at"] = u["ready"] = self.turn+6
-            elif op == "switch" and u["primary"] and not u["reload_at"] and gun_ready_at(u) <= self.turn:
+                    weapon_loot.lock_weapon(self, u, reload=True)
+            elif op == "switch" and u["primary"] and change_ready:
                 u["gun"] = u["secondary"] if u["gun"] == u["primary"] else u["primary"]
-                u["ready"] = self.turn + weapon_loot.switch_delay(u)
+                weapon_loot.lock_weapon(self, u)
             if self.aim_nodes[uid] is not None or op in ("look","move","walk","strafe","shoot"):
                 self.gaze_nodes[uid] = self.aim_nodes[uid]
             change = delta_angle(heading,u["yaw"])
@@ -1189,9 +1206,11 @@ class LeagueGame(GroundGame, Game):
                 continue
             align = math.ceil(max(0.,gap-half_width)*TICK_MS/TURN_SPEED) if dx or dy else 0
             at = max(begin, self.next_shot_ms[uid]-base, align)
+            clock_gun=actor["gun"]
             if (hasattr(self,"aim_clock") and actor["side"]!=opponent["side"]
-                    and actor["gun"]!="awp" and self.sees_player(actor,opponent)):
-                state=self.aim_clock.request(self.view_samples,uid,target,actor["blind_until"]*TICK_MS,actor["gun"])
+                    and self.sees_player(actor,opponent)
+                    and (clock_gun!="awp" or (clock_gun:=self.posted_trigger(actor,opponent)))):
+                state=self.aim_clock.request(self.view_samples,uid,target,actor["blind_until"]*TICK_MS,clock_gun)
                 if state is None:
                     continue
                 at=max(at,state.deadline-base)
@@ -1405,8 +1424,6 @@ class LeagueGame(GroundGame, Game):
         stability = u["steadiness"] if steadiness is None else steadiness
         chance *= stability / 100
         chance *= (0.55+0.45*exposed/100)*(1-0.18*speed)
-        if u.get("distracted_until", 0) > self.turn:
-            chance *= .8
         if u["flash_fade_until"] > self.turn:
             chance *= max(0., (self.turn-u["blind_until"]) / (u["flash_fade_until"]-u["blind_until"]))
         return chance
@@ -1507,8 +1524,10 @@ class LeagueGame(GroundGame, Game):
         for u in self.units:
             if u["hp"] and u["reload_at"] == self.turn:
                 gun = u["gun"]
-                count = min(u["reserve"][gun], magazine(gun,weapon_side(u))-u["ammo"][gun])
-                u["ammo"][gun] += count
+                # Reload discards the old magazine. Keep reserve in rounds for
+                # script compatibility, including legacy partial reserves.
+                count = min(u["reserve"][gun], magazine(gun,weapon_side(u)))
+                u["ammo"][gun] = count
                 u["reserve"][gun] -= count
                 u["reload_at"] = 0
         active = []

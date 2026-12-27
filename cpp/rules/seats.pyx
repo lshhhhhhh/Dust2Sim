@@ -12,7 +12,8 @@ from utility_lineups import lineups_from
 
 DEFAULT_CAPTAINS = (0, 5)
 RADIO_COOLDOWN_TICKS = 5
-RADIO_PENALTY_TICKS = 1
+# Preserve the v1 protocol fields, without a synthetic accuracy modifier.
+RADIO_PENALTY_TICKS = 0
 RADIO_CALLS = {
     "ATTACK A": "进攻 A", "ATTACK B": "进攻 B",
     "DEFEND A": "防守 A", "DEFEND B": "防守 B",
@@ -137,16 +138,12 @@ class SeatGame(LeagueGame):
             if say and u["radio_ready"] <= self.turn:
                 self.transmissions.append(dict(sender=seat,sent=self.turn,text=say))
                 u["radio_ready"] = self.turn + RADIO_COOLDOWN_TICKS
-                if u["hp"]:
-                    u["distracted_until"] = self.turn + RADIO_PENALTY_TICKS
         super().step(sides)
         self.inboxes = [[] for _ in self.units]
         for msg in self.transmissions:
             for u in self.units:
                 if u["side"] == msg["sender"]//5 and u["id"] != msg["sender"]:
                     self.inboxes[u["id"]].append(msg)
-                    if u["hp"]:
-                        u["distracted_until"] = self.turn + RADIO_PENALTY_TICKS
         return self.frame()
 
     def frame(self):

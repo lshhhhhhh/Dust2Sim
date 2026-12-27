@@ -50,16 +50,19 @@ BALLISTICS = {
 # CS2 hitgroup codes: 1 head, 2 chest, 3 stomach, 4/5 arms, 6/7 legs, 8 neck.
 HITGROUP_MULTIPLIER = {2: 1., 3: 1.25, 4: 1., 5: 1., 6: .75, 7: .75}
 ARMORED_GROUPS = {2, 3, 4, 5}          # the head is armored only with a helmet
-# Share of hits by location for each gun class, from CS2 pro demos (provisional:
-# where bullets land is aim, to be refitted with the shooting model).
+# First seven hitgroups, matched to screened shots from 52 professional maps.
+# See docs/rifle-sources.json for the individual weapons. Use a Jeffreys
+# half-count in each region, including rare regions with no observations.
+HIT_COUNTS = {
+    "pistol": (359, 439, 56, 13, 73, 11, 8),
+    "smg": (166, 345, 72, 24, 65, 11, 9),
+    "rifle": (851, 1825, 507, 101, 296, 50, 72),
+    "awp": (18, 109, 42, 6, 24, 1, 3),
+    "deagle": (51, 40, 17, 2, 6, 0, 1),
+}
 HIT_LOCATIONS = {
-    "pistol": {1: .36, 2: .44, 3: .10, 4: .02, 5: .05, 6: .015, 7: .015},
-    "smg": {1: .26, 2: .50, 3: .09, 4: .01, 5: .085, 6: .025, 7: .03},
-    "rifle": {1: .215, 2: .47, 3: .16, 4: .025, 5: .07, 6: .03, 7: .03},
-    "awp": {1: .13, 2: .48, 3: .22, 4: .04, 5: .09, 6: .02, 7: .02},
-    # 56 screened training hits with a half count per region. The
-    # continuous item model also adjusts head share by recovery and range.
-    "deagle": {g:(n+.5)/59.5 for g,n in enumerate((23,23,6,0,3,0,1),1)},
+    gun: {i: (n + .5) / (sum(counts) + .5 * len(counts)) for i, n in enumerate(counts, 1)}
+    for gun, counts in HIT_COUNTS.items()
 }
 
 

@@ -123,7 +123,7 @@ class WeaponLoot(unittest.TestCase):
                 start = g.turn
                 if mode in ("knife", "pistol"):
                     self.assertTrue(ct["undrawn_primary"])
-                    for _ in range(7):
+                    for _ in range(11):
                         g.step({})
                     start = g.turn
                     g.step(order(g, 5, "switch"))
@@ -200,7 +200,7 @@ class WeaponLoot(unittest.TestCase):
         g.step({})
         while g.turn < g.units[1]["ready"]:
             g.step({})
-        for _ in range(7):
+        for _ in range(11):
             g.step(order(g, 1, "reload"))
         self.assertEqual(g.units[1]["ammo"]["pistol"], 12)
         self.assertEqual(weapon_side(g.units[1]), 1)

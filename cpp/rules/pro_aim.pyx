@@ -1,14 +1,12 @@
 """Per-shot hit probabilities fitted on professional CS2 matches.
 
-The AK-47 and M4A4 models use 21 Major demos across seven maps, with seven
-validation and 14 held-out matches. Other weapons retain the 1.5.0 models.
+Each active curve and its data provenance are listed in docs/rifle-sources.json.
 Features: distance (CS2 units), shooter and target speed, body exposure, the
 crosshair yaw error 31.25 ms before the shot, whether the shot continues a burst,
 and for some guns the error 203 ms before and whether the angle was held/tracked.
 
-The model replaces the hit chance of a shot at a visible enemy. Steadiness,
-radio distraction and flash recovery still scale it. A fully exposed target
-crossing a settled AWP sightline has a separate near-centre correction.
+The calibrated curves predict visible shots. Movement and flash recovery
+can still reduce accuracy.
 Hearing-only estimates retain their conservative cap.
 """
 from collections import deque
@@ -29,18 +27,24 @@ from cs2_map import XY, exposure_percent
 FEATURES = ("intercept", "distance", "shooter_speed", "target_speed", "cover",
             "recent_yaw", "followup", "early_yaw", "held", "tracked")
 WIDTH = {"geometry": 5, "recent": 6, "preaim": 8, "history": 10}
-# Gameplay target for a perfectly held AWP, not an estimate from the DEMs.
-AWP_CENTRE_HIT = .99
 ARTIFACT = json.loads((ASSETS.parent / "pro_aim_models.json").read_text("utf-8"))
 if ARTIFACT["format"] != "dust-pro-angle-2" or tuple(ARTIFACT["features"]) != FEATURES:
     raise ValueError("Unknown shot model")
 MODELS = ARTIFACT["models"]
+AWP_HOLD = ARTIFACT["awp_hold"]
+if (AWP_HOLD["features"] != ["intercept","recent"] or len(AWP_HOLD["coefficients"]) != 2 or
+        not all(math.isfinite(x) for x in AWP_HOLD["coefficients"]) or AWP_HOLD["coefficients"][1] > 0):
+    raise ValueError("Invalid AWP hold curve")
 if set(MODELS) != {name for gun in WEAPONS.values() for name in gun.names}:
     raise ValueError("Every weapon must have a calibrated shot model")
 RECOVERY = json.loads((ASSETS.parent / "item_state.json").read_bytes())
 item_state.check(RECOVERY,set(MODELS)-{"AWP"})
 TRACKER = json.loads((ASSETS.parent / "tracking.json").read_bytes())
 TIMING = json.loads((ASSETS.parent / "aim_timing.json").read_bytes())
+TIMING["awp_hold"] = AWP_HOLD["trigger"]
+CROSSING = TIMING["awp_hold"]["crossing_error_radii"]
+if not CROSSING or not all(math.isfinite(x) and x >= 0 for x in CROSSING):
+    raise ValueError("Invalid AWP crossing error sample")
 PROFILE = json.loads((ASSETS.parent / "accuracy_profiles.json").read_bytes())
 if (PROFILE["format"] != 1 or set(PROFILE["profiles"]) != set(MODELS) - {"AWP"}
         or any(len(curve) != PROFILE["last_index"] or any(len(row) != 4 or
@@ -64,7 +68,13 @@ def features(distance, shooter_speed, target_speed, exposure, context, recent_ya
 def probability(model, distance, shooter_speed, target_speed, exposure, context, recent_yaw=None, early_yaw=None):
     values = features(distance, shooter_speed, target_speed, exposure, context, recent_yaw, early_yaw)
     z = sum(w * x for w, x in zip(model["coefficients"], values[:WIDTH[model["kind"]]], strict=True))
-    return 1 / (1 + math.exp(-z))
+    p = 1 / (1 + math.exp(-z))
+    if context == "awp_hold" and model is MODELS["AWP"] and recent_yaw is not None:
+        # Match the DEM feature: horizontal error in apparent player radii.
+        width = math.degrees(math.atan2(league.PLAYER_RADIUS * cover.SCALE, distance))
+        intercept, slope = AWP_HOLD["coefficients"]
+        return shot_profile.adjust(p, intercept + slope * recent_yaw / width)
+    return p
 
 
 def yaw_error(origin, yaw, target):
@@ -107,6 +117,22 @@ def with_pro_aim(base):
                 # Turn commands store the end yaw early. Reconstruct the bounded rotation.
                 units = []
                 for u, start in zip(self.units, self.start_yaw, strict=True):
+                    # A posted sniper who explicitly selected a visible player
+                    # tracks that player during acquisition. A static hold still
+                    # watches a fixed angle. Never turn on a hidden location.
+                    if begin and u["gun"]=="awp" and u["hp"] and u["speed_ups"]<=5:
+                        uid=u["id"]
+                        focus=self.aim_clock.focus.get(uid)
+                        order=self.firing_orders.get(uid)
+                        if (focus and focus.gun in ("awp","awp_peek") and focus.last==self.shot_clock-league.STEP_MS
+                                and order and order[0]=="shoot" and order[1]==focus.other):
+                            target=self.units[focus.other]
+                            if target["hp"] and self.sees_player(u,target):
+                                prior=self.view_samples[-1][1][uid][1]
+                                goal=self.point_heading(u,self.coordinate(target))
+                                delta=league.delta_angle(goal,prior)
+                                step=league.TURN_SPEED*league.STEP_MS/league.TICK_MS
+                                u["yaw"]=(prior+max(-step,min(step,delta)))%360
                     diff = league.delta_angle(u["yaw"], start)
                     max_turn = league.TURN_SPEED * min(1., begin / league.TICK_MS)
                     yaw = (start + max(-max_turn, min(max_turn, diff))) % 360
@@ -121,6 +147,21 @@ def with_pro_aim(base):
         def model_name(self, u):
             return WEAPONS[u["gun"]].names[weapon_side(u)]
 
+        def posted_trigger(self, u, v):
+            # Preserve an active deadline even if the target subsequently
+            # crosses the original angle. Clock.request rechecks sight.
+            prev = self.aim_clock.focus.get(u["id"])
+            if (prev and prev.other == v["id"] and prev.gun in ("awp","awp_peek") and not prev.fired
+                    and self.shot_clock-prev.last <= league.STEP_MS):
+                return prev.gun
+            kind, recent, early = self.shot_angles(u,v,"recent")
+            if kind=="awp_hold":
+                return "awp"
+            if (u["speed_ups"]>5 and early is not None and
+                    yaw_error(self.coordinate(u), self.view_samples[-1][1][u["id"]][1], self.coordinate(v))<=5):
+                return "awp_peek"
+            return None
+
         def shot_angles(self, u, v, kind):
             now = max(self.turn * league.TICK_MS, self.shot_clock)
 
@@ -128,7 +169,7 @@ def with_pro_aim(base):
                 near = min(self.view_samples, key=lambda f: abs(f[0] - (now - lag)), default=None)
                 return near if near and near[0] < now and abs(near[0] - (now - lag)) <= 20 else None
 
-            def gap_at(lag, anticipate):
+            def gap_at(lag, anticipate, posted=False):
                 at = now - lag
                 left = next((s for s in reversed(self.view_samples) if s[0] <= at), None)
                 right = next((s for s in self.view_samples if at <= s[0] <= now), None)
@@ -143,6 +184,9 @@ def with_pro_aim(base):
                 def blend(p, q):
                     return tuple(a + frac * (b - a) for a, b in zip(p[:2], q[:2]))
                 source = blend(s0[0], s1[0])
+                if posted and (s0[3] or s1[3] or
+                        math.dist(source,self.coordinate(u)[:2])*cover.SCALE > 5*203.125/1000):
+                    return None
                 yaw = s0[1] + frac * league.delta_angle(s1[1], s0[1])
                 target = self.coordinate(v) if anticipate else blend(v0[0], v1[0])
                 return yaw_error(source, yaw, target)
@@ -150,6 +194,19 @@ def with_pro_aim(base):
             if now - self.last_fire.get((u["id"], u["gun"]), -10000) <= PROFILE["reset_ms"]:
                 return "followup", recent, None
             early = gap_at(203.125, True)
+            if u["gun"] == "awp" and recent is not None and early is not None and early <= 5:
+                # No scope action in the seat API. Require a settled, deployed
+                # weapon and three pre-shot samples aimed down the same lane.
+                since = now - 203.125
+                last = self.last_fire.get((u["id"],"awp"), -10000)
+                if (u["speed_ups"] <= 5 and not u.get("knife") and not u.get("throwing")
+                        and not self.airborne_thrower(u)
+                        and max(league.gun_ready_at(u), u.get("weapon_action_turn",0),
+                                u["flash_fade_until"])*league.TICK_MS <= since
+                        and last + WEAPONS["awp"].cycle_ms[weapon_side(u)] <= since
+                        and all(g is not None and g <= 5 for g in
+                                (gap_at(lag,True,True) for lag in (203.125,109.375,31.25)))):
+                    return "awp_hold",recent,early
             if kind != "history":
                 return "unknown", recent, early
             aligned, tracked = [], []
@@ -204,35 +261,6 @@ def with_pro_aim(base):
                     u["side"]!=v["side"] and u["gun"]!="awp" and self.sees_player(u,v))
             return fired
 
-        def held_awp_chance(self, p, u, v, recent):
-            # The shoot command itself turns the actor. Check the preceding
-            # sightline against the crossing point, not the post-command yaw.
-            now = max(self.turn * league.TICK_MS, self.shot_clock)
-            since = now - league.TICK_MS
-            if (recent is None or u["speed_ups"] or u.get("knife") or u["reload_at"]
-                    or league.gun_ready_at(u) * league.TICK_MS > since):
-                return p
-            origin, target = self.coordinate(u), self.coordinate(v)
-            width = math.degrees(math.atan2(league.PLAYER_RADIUS, math.dist(origin[:2], target[:2])))
-            # Stay within one body radius for the hold. At 31 ms the actual
-            # target (which may be moving) must also be in the central half.
-            error = max(2 * recent, yaw_error(origin, u["yaw"], target))
-            previous = now
-            for stamp, people, _ in reversed(self.view_samples):
-                pos, yaw, alive, blind = people[u["id"]]
-                if (previous - stamp > league.STEP_MS or not alive or blind
-                        or math.dist(pos, origin) > 1e-6):
-                    return p
-                error = max(error, yaw_error(pos, yaw, target))
-                if error >= width:
-                    return p
-                if stamp <= since:
-                    # Smoothly return to the pro fit at the edge. No extra roll.
-                    weight = (1 - (error / width) ** 2) ** 2
-                    return p + max(0., AWP_CENTRE_HIT - p) * weight
-                previous = stamp
-            return p
-
         def adjusted(self, model, u, steadiness, d2, ups, exposure, angles, *, visible=None):
             distance = math.sqrt(d2) * cover.SCALE
             offset = 0.
@@ -244,7 +272,15 @@ def with_pro_aim(base):
                 angles = context, gap, prior
                 offset = self.item_offsets(u,distance)[0]
             p = probability(model, distance, u["speed_ups"], ups, exposure / 25, *angles)
-            if TIMING["apply_profile"] and visible is not None and name!="AWP" and gap is not None:
+            if (visible is not None and angles[0]=="awp_hold" and angles[1] is not None
+                    and ups>5 and model is MODELS["AWP"]):
+                # Integrate the observed tracking errors without drawing from
+                # the match RNG or cancelling a larger error by the player.
+                radius=math.degrees(math.atan2(league.PLAYER_RADIUS*cover.SCALE,distance))
+                p=math.fsum(probability(model,distance,u["speed_ups"],ups,exposure/25,
+                    "awp_hold",max(angles[1],radius*r),angles[2]) for r in CROSSING)/len(CROSSING)
+                p=shot_profile.adjust(p,offset)
+            elif TIMING["apply_profile"] and visible is not None and name!="AWP" and gap is not None:
                 bins=TIMING["residual"][2*(min(number,3)-1)+int(distance>748)]
                 bins=self.tracker.values(self.view_samples,self.shot_clock,u["id"],visible["id"],
                                          u["gun"],number,distance,bins)
@@ -255,13 +291,9 @@ def with_pro_aim(base):
                 p=math.fsum(expected(v) for v in bins)/len(bins)
             else:
                 p=shot_profile.adjust(p,offset)
-            if visible is not None and u["gun"] == "awp" and exposure == 100:
-                p = self.held_awp_chance(p, u, visible, angles[1])
-            # Professional samples exclude flash; radio and other explicit relative penalties belong to the game.
+            # Professional samples exclude flash.
             if steadiness is not None:
                 p *= min(1., steadiness / max(1, u["steadiness"]))
-            if u.get("distracted_until", 0) > self.turn:
-                p *= .8
             if u["flash_fade_until"] > self.turn:
                 p *= max(0., (self.turn - u["blind_until"]) / (u["flash_fade_until"] - u["blind_until"]))
             return p
