@@ -7,6 +7,7 @@ import tempfile
 from zipfile import BadZipFile
 
 from import_map import download, extract_map
+from map_inferno import export_navigation
 
 TOOLS = Path(__file__).resolve().parent
 DEST = TOOLS.parent / "inferno"
@@ -25,6 +26,7 @@ def check(folder):
 def install(archive=None, dest=DEST):
     if dest.exists():
         check(dest)
+        export_navigation(dest)
         return
     with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
         folder = Path(scratch)
@@ -34,6 +36,7 @@ def install(archive=None, dest=DEST):
         stage.mkdir()
         extract_map(archive, stage, EXPECTED, "inferno/")
         check(stage)
+        export_navigation(stage)
         stage.rename(dest)
 
 

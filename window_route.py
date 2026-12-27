@@ -6,8 +6,7 @@ Keep its node numbers and the hashes used by the floor and lateral tables.
 import hashlib
 import json
 import math
-from pathlib import Path
-from tempfile import NamedTemporaryFile
+from map_catalog import write_navigation
 
 
 BASE_SHA256 = "c6378056ecf13d76c6d1b0437897945d0e66e4b1e7f86e6c463d281b0b4b5f35"
@@ -145,17 +144,4 @@ def graph(raw, *, include_xbox=True, include_ct_short=True):
 
 
 def export_graph(folder, nav, *, filename=GRAPH_FILE):
-    """Write only a derived, versioned file. Concurrent workers see complete JSON."""
-    destination = Path(folder) / filename
-    payload = json.dumps(nav, separators=(",", ":")).encode()
-    if destination.exists():
-        if destination.read_bytes() != payload:
-            raise ValueError(f"Stale or modified generated graph: {destination}")
-        return
-    with NamedTemporaryFile(dir=folder, prefix="nav-", delete=False) as f:
-        temp = Path(f.name)
-        f.write(payload)
-    try:
-        temp.replace(destination)
-    finally:
-        temp.unlink(missing_ok=True)
+    write_navigation(folder, nav, filename)

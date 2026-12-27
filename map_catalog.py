@@ -1,6 +1,8 @@
 """Trusted map packs, selected once before importing any simulation modules."""
+import json
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Callable, NamedTuple
 
 # Distances use one normalized simulation grid. Overview images may have a
@@ -8,6 +10,23 @@ from typing import Callable, NamedTuple
 SCALE = 4.4
 STEP_MS = 25
 DEFAULT_MAP = "dust2"
+
+
+def write_navigation(folder, nav, filename):
+    """Write only a derived, versioned file. Concurrent workers see complete JSON."""
+    destination = Path(folder) / filename
+    payload = json.dumps(nav, separators=(",", ":")).encode()
+    if destination.exists():
+        if destination.read_bytes() != payload:
+            raise ValueError(f"Stale or modified generated graph: {destination}")
+        return
+    with NamedTemporaryFile(dir=folder, prefix="nav-", delete=False) as f:
+        temp = Path(f.name)
+        f.write(payload)
+    try:
+        temp.replace(destination)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 class Graph(NamedTuple):

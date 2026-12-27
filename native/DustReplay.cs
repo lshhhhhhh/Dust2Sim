@@ -464,7 +464,7 @@ public partial class DustReplay : BasePlugin
 
     private void Tick()
     {
-        if (Server.MapName != "de_dust2") return;
+        if (Server.MapName != "de_dust2" && Server.MapName != "de_inferno") return;
         ticks++;
         if (ticks == 64)
         {

@@ -119,6 +119,64 @@ if __name__ == "__main__" and "--child" in sys.argv:
                         self.assertLess(math.dist(game.coords[i],XYZ[b]),.01,(name,b,game.rails[i]))
                         game.step({})
 
+        def test_hay_cart_to_balcony(self):
+            from cs2_map import NAV
+            sys.path.insert(0, str(ROOT / "native"))
+            from record_demo import stage_round
+            game = SeatGame(10,31)
+            board = json.loads(game.encode(0))["board"]
+            # The path sent to scripts and viewers must match the referee.
+            self.assertNotEqual(board["navigation"], "inferno/navigation-inferno.json")
+            self.assertEqual(json.loads((ROOT/board["navigation"]).read_bytes()), NAV)
+            self.assertEqual(board["entrances"]["hay_cart"], 6860)
+            # M01 pistol: return from the landing under balcony to balcony.
+            # Require the recorded jumps in order, not just graph reachability.
+            for seat,start,goal,launch in ((1,6686,1446,6686),(6,1509,ENTRANCES["balcony"],1507)):
+                game = SeatGame(10,31)
+                game.turn = BUY_TICKS
+                game.units[seat]["pos"] = start
+                game.rails[seat] = Rail(start,start,0.,0.)
+                game.coords[seat] = tuple(XYZ[start])
+                jumps = []
+                frames = [game.frame()]
+                for _ in range(25):
+                    frame = game.step({seat:dict(action=["move",goal])})
+                    frames.append(frame)
+                    for who,offset,a,b,k in frame["sampled_motion"]:
+                        if who == seat and k == 0:
+                            jumps.append((a,b))
+                    if math.dist(game.coords[seat],XYZ[goal])<.01: break
+                self.assertEqual(jumps,[(launch,3765),(3765,6860),(6860,3882),(3882,6876)])
+                self.assertLess(math.dist(game.coords[seat],XYZ[goal]),.01)
+                row = dict(header=game.header(), frames=frames, round_score=[0,0], reason="probe")
+                match = dict(teams=["T","CT"], rounds=[row])
+                clip, _, _ = stage_round(match, 1, 0, None, {})
+                jobs = clip[0]["jumpCommands"]
+                self.assertEqual([job[1] for job in jobs], [seat]*4)
+                for job, (a,b) in zip(jobs, jumps):
+                    self.assertEqual(job[7], "follow_route")
+                    self.assertAlmostEqual(job[5], XYZ[a][2]*4.4, places=2)
+                    self.assertLess(math.dist([job[2],job[3],job[6]],world(XYZ[b])), .01)
+                self.assertTrue(all(a[4]<=b[0] for a,b in zip(jobs,jobs[1:])))
+                row["header"]["navigation"] = "inferno/../dust2/navigation.json"
+                with self.assertRaisesRegex(ValueError, "Unknown Inferno navigation"):
+                    stage_round(match, 1, 0, None, {})
+
+        def test_hay_cart_single_file(self):
+            game = SeatGame(10,31)
+            game.turn = BUY_TICKS
+            for i,start in enumerate((1355,1507)):
+                game.units[i]["pos"] = start
+                game.rails[i] = Rail(start,start,0.,0.)
+                game.coords[i] = tuple(XYZ[start])
+            reached = set()
+            for _ in range(35):
+                game.step({i:dict(action=["move",ENTRANCES["apartments"]]) for i in (0,1)})
+                for i in (0,1):
+                    if game.units[i]["pos"] == 6876:
+                        reached.add(i)
+            self.assertEqual(reached, {0,1})
+
         def test_b_perches(self):
             from cs2_map import static_visible, exposure_percent
             import cover

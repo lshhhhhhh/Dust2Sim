@@ -53,9 +53,13 @@ A_SUPPORTS = {
     4008:(2078.000,287.480,276.039), 1588:(2127.500,264.512,276.039),
     4106:(2047.992,656.508,220.156), 1609:(2072.764,688.012,220.156),
     4120:(2113.992,656.508,220.156),
+    # Hay cart: barrel, truck cab, outside lip of the balcony. The
+    # player can stand on the lip but still has to jump over the railing.
+    3765:(1995.500,16.000,174.156), 6860:(1999.988,-40.012,219.487),
+    3882:(1996.996,-99.270,258.282),
 }
 A_TOPS = {"a_back_top":1609,"a_stack_top":1588,"a_center_top":1461,
-          "a_low_top":1484,"a_sw_top":1362,"a_nw_top":1376}
+          "a_low_top":1484,"a_sw_top":1362,"a_nw_top":1376,"hay_cart":6860}
 A_WALKS = ((3816,1376),(1461,3892),(4008,1588),(4106,1609),(1609,4120))
 # start, end, airborne steps, horizontal delay, feet tuck in world units
 A_JUMPS = (
@@ -67,6 +71,11 @@ A_JUMPS = (
     (3892,4008,21,0,9),(4008,3892,36,0,0),(4008,1561,41,0,0),
     (6893,4106,19,0,9),(1516,4106,19,5,9),(4106,6893,36,0,0),
     (1652,4120,19,0,9),(7069,4120,19,0,9),(4120,1652,36,0,0),
+    # Build 2000952 TracePlayer sweeps. Approach from short, the landing
+    # below the balcony, or pit. Wait five samples before crossing the rail.
+    (1355,3765,20,5,0),(3904,3765,20,11,0),(1507,3765,20,0,0),
+    (6686,3765,21,0,0),(3765,6860,21,3,0),(6860,3882,23,0,0),(3882,6876,30,5,0),
+    (3882,6860,34,0,0),(6860,3765,35,0,0),(3765,1355,35,0,0),(3765,1507,35,0,0),
 )
 
 
@@ -142,7 +151,7 @@ def map_points(nodes, aliases):
     return sites,spawns,guards,entrances
 
 
-def export_navigation(directory):
+def build_navigation(directory):
     """Overlay the hull-checked connections without invalidating the ground tables."""
     import hashlib
     raw = (directory/"navigation.json").read_bytes()
@@ -163,14 +172,22 @@ def export_navigation(directory):
         if b not in nav["links"][a]:
             nav["links"][a].append(b)
     a,b = VIP
-    path = vip_path(nav["nodes"])
+    path = [list(p) for p in vip_path(nav["nodes"])]
     nav["links"][a].append(b)
     nav["sampled_edges"].append(dict(start=a,end=b,kind="jump",name="vip",
                                      duration_ms=(len(path)-1)*25,points_world=path))
     add_perches(nav)
     for row in nav["links"]:
         row.sort()
-    (directory/"navigation-inferno.json").write_text(json.dumps(nav,separators=(",",":")),encoding="utf8")
+    return nav
+
+
+GRAPH_FILE = "navigation-inferno-hay.json"
+
+
+def export_navigation(directory):
+    from map_catalog import write_navigation
+    write_navigation(directory, build_navigation(directory), GRAPH_FILE)
 
 
 def tracks(nav):

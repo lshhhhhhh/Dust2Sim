@@ -114,6 +114,30 @@ def compile_plugin(css, plugin):
         raise RuntimeError(out.stdout+out.stderr)
 
 
+def stage_vip_jump(tape, edge, seat, begin, step, last_ms):
+    """The archived and current VIP edge both contain three flights, separated by rests."""
+    points = edge.get("points_world", ())
+    if step != 25 or len(points) != 82 or edge["duration_ms"] != 81*step:
+        raise ValueError("Unrecognized Inferno VIP motion samples")
+    # The second impulse needs one additional server tick for hull contact
+    # on the low wall. Subsequent launches retain the recorded schedule.
+    for first, last, delay in ((0, 23, 0), (27, 47, 1), (51, 81, 0)):
+        start, end = begin + first*step, begin + last*step
+        if end <= 0 or start >= last_ms:
+            continue
+        x, y, z = points[last]
+        takeoff = points[first][2]
+        if start < 0:
+            # A cut can open in any flight or on either intermediate support.
+            seconds = (end-start)/1000
+            tape.setdefault("airStart", {})[seat] = (z-takeoff)/seconds + 400*seconds + 800*start/1000
+            continue
+        tape.setdefault("jumpResumes", [])
+        tape.setdefault("jumpCommands", []).append([
+            round(start*64/1000)+delay, seat, x, y, round(end*64/1000), takeoff, z,
+            "follow_route", "stand", "ground_buffer"])
+
+
 def stage_sampled_edges(clip, frames, movement, nav):
     """Forward the measured path for just the actors traversing a sampled link."""
     edges = {(e["start"],e["end"]):e for e in movement.get("sampled_edges",())}
@@ -137,6 +161,9 @@ def stage_sampled_edges(clip, frames, movement, nav):
             if edge["kind"] != "jump" or (phase and k):
                 continue
             begin = k*200 + offset - phase*step
+            if edge.get("name") == "vip":
+                stage_vip_jump(clip[0], edge, seat, begin, step, (len(clip)-1)*200)
+                continue
             end = round((begin+duration)*64/1000)
             x,y,z = nav[b]
             dest = [round(-2476+4.4*x,2),round(3239-4.4*y,2)]
@@ -154,6 +181,56 @@ def stage_sampled_edges(clip, frames, movement, nav):
             clip[0].setdefault("jumpCommands",[]).append(command)
 
 
+def stage_balcony_runup(clip, frames):
+    """Round the running turn from Inferno apartments over the truck-side rail."""
+    def point(t, seat):
+        k, j = divmod(t, 8)  # 25 ms samples within each 200 ms decision
+        f = clip[k]
+        if not j:
+            return f["p"][seat]
+        path = f.get("sampledPaths", {}).get(seat)
+        return path[j-1] if path else f["groundSteps"][j-1][seat]
+
+    def curve(a, b, c, d, t):
+        s = 1-t
+        return [round(s**3*a[i]+3*t*s*s*b[i]+3*t*t*s*c[i]+t**3*d[i], 3)
+                for i in (0, 1)]
+
+    for k, frame in enumerate(frames[1:]):
+        for seat, offset, src, dst, phase in frame.get("sampled_motion", ()):
+            # This corner's two rails stop a standing hull at x=2092, y=-140.
+            # Only change an uninterrupted west-to-east run, never a firefight,
+            # a stationary launch, or a clip that opens in mid-air.
+            if (src, dst, phase) != (4064, 6686, 0) or offset % 25:
+                continue
+            start = k*8 + offset//25
+            if start < 16 or start+28 > (len(clip)-1)*8:
+                continue
+            span = clip[(start-16)//8:(start+28+7)//8]
+            if any("groundSteps" not in f or not f["p"][seat][5] or
+                   any(seat in shot[:2] for shot in f["shots"]) for f in span):
+                continue
+            before = point(start-16, seat)[:2]
+            if math.dist(before, (2011, -160)) > 8:
+                continue
+            # The referee holds XY for 100 ms to clear the rail. Start the
+            # turn inside it instead. Match the two horizontal tangents at
+            # launch and rejoin the recorded path 600 ms into the flight.
+            x, y = point(start, seat)[:2]
+            launch = [x-14, y-15]
+            tangent = (140, 78)
+            approach = [before[0]+27, before[1]]
+            enter = [p-v*.4/3 for p, v in zip(launch, tangent)]
+            leave = [p+v*.6/3 for p, v in zip(launch, tangent)]
+            end = point(start+24, seat)[:2]
+            after = point(start+28, seat)[:2]
+            exit_ctrl = [p-2*(q-p) for p, q in zip(end, after)]
+            for n in range(-15, 1):
+                point(start+n, seat)[:2] = curve(before, approach, enter, launch, 1+n/16)
+            for n in range(1, 24):
+                point(start+n, seat)[:2] = curve(launch, leave, exit_ctrl, end, n/24)
+
+
 def stage_round(data, number, start, seconds, models, *, source_frames=None):
     if not 1<=number<=len(data["rounds"]):
         raise ValueError("Round outside replay")
@@ -163,13 +240,17 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
     if header.get("tick_ms")!=200:
         raise ValueError("Expected replay at 5 Hz")
     navigation = header.get("navigation")
-    if map_name=="de_dust2" and header.get("build")==2000950:
+    if map_name=="de_inferno" and header.get("build")==2000952:
+        if navigation not in ("inferno/navigation-inferno.json", "inferno/navigation-inferno-hay.json"):
+            raise ValueError("Unknown Inferno navigation")
+        graph = HERE.parent/navigation
+    elif map_name=="de_dust2" and header.get("build")==2000950:
         graph = HERE.parent/"dust2/navigation.json"
         if navigation in ("dust2/navigation-1.1.1.json", "dust2/navigation-1.1.7.json",
                           "dust2/navigation-2.0.2.json"):
             graph = graph.with_name(Path(navigation).name)
     else:
-        raise ValueError("Expected Dust II build 2000950")
+        raise ValueError("Expected a supported Dust II or Inferno replay")
     nav=json.loads(graph.read_bytes())["nodes"]
     frames=source_frames if source_frames is not None else recording_frames(r["frames"],start,seconds)
     if not frames or any(b["t"]!=a["t"]+1 for a,b in zip(frames,frames[1:])):
@@ -370,7 +451,7 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
                     k = nxt
                 else:
                     k += 1
-    if sampled_walk or r["header"].get("rules_revision") in ("21-rc2", "21-rc3", "21-rc4"):
+    if sampled_walk or map_name=="de_inferno" or r["header"].get("rules_revision") in ("21-rc2", "21-rc3", "21-rc4"):
         clip[0].update(hullWalk=True,spawnExits=[],bStack=[],repairedStances=0)
     else:
         support = dust2_support()
@@ -482,6 +563,8 @@ def stage_round(data, number, start, seconds, models, *, source_frames=None):
     scope_track(frames,clip,r["header"])
     stage_lateral_misses(clip)
     stage_turns(clip)
+    if map_name == "de_inferno" and sampled_walk:
+        stage_balcony_runup(clip, frames)
     return clip,cast,names
 
 
@@ -603,7 +686,11 @@ def audit_jumps(clip, audit):
     for jump in clip[0].get("jumpCommands",()):
         start,seat,_,_,end,takeoff,landing=jump[:7]
         observed=[]
-        for tick in (start,start+24,end+3):
+        # When the next impulse comes immediately, end+3 already samples
+        # that jump in flight. Read this pawn's last grounded tick instead.
+        contact = min([end+3] + [q[0] for q in clip[0]["jumpCommands"]
+                                 if q[1]==seat and start<q[0] and end<=q[0]<end+3])
+        for tick in (start,start+24,contact):
             index=round(tick*5/64)
             if tick>math.ceil((len(clip)-1)*64/5) or index>=len(clip) or not clip[index]["p"][seat][5]:
                 break
@@ -617,7 +704,7 @@ def audit_jumps(clip, audit):
             ok=observed[1][0]-observed[0][0]>35 and not observed[1][1]&1
         if ok and len(observed)==3:
             ok=abs(observed[2][0]-landing)<=10 and (bool(observed[2][1]&1) or abs(observed[2][2])<1)
-        row=dict(start_tick=start,end_tick=end+3,seat=seat,height_samples=[s[0] if s else None for s in observed])
+        row=dict(start_tick=start,end_tick=contact,seat=seat,height_samples=[s[0] if s else None for s in observed])
         checks.append(row)
         if not ok:
             discrepancies.append(row)
@@ -748,7 +835,7 @@ def record(args):
         csgo=game/"csgo"
         costume_dir = mount_costumes(game,args.costumes) if getattr(args,"costumes",None) else None
         map_name = data["rounds"][args.round-1]["header"].get("map","de_dust2")
-        server_build = compatible_server(game)
+        server_build = compatible_server(game,map_name)
         css=csgo/"addons/counterstrikesharp"
         plugin=css/"plugins/DustReplay"
         compile_plugin(css,plugin)

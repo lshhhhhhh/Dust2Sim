@@ -6,7 +6,9 @@
 
 ## 准备专服
 
-本版实测环境为 Windows、Python 3.12 x64、CS2 专服 build 2000952，以及带 Roslyn C# 编译器的 Visual Studio。地图输入为 build 2000950。准备脚本会读取游戏版本与已验证的 Dust II 地图指纹。游戏和工作目录放在同一 NTFS 卷可复用只读 VPK。
+本版实测环境为 Windows、Python 3.12 x64、CS2 专服 build 2000952，以及带 Roslyn C# 编译器的 Visual Studio。Dust II 使用 build 2000950 的地图数据，Inferno 使用 build 2000952。录制前会检查对应的专服版本和地图指纹。游戏和工作目录放在同一 NTFS 卷可复用只读 VPK。
+
+录制 Inferno 前请按[地图安装说明](inferno.md)准备导航数据。旧录像继续读取原导航，新录像使用带草车路线的导航。回放会依次重演木桶、车头、阳台外沿和翻栏杆四次跳跃。检查 `jump_audit` 时，紧接下一跳的落地高度取自下一跳施加起跳速度之前。
 
 将这些上游发行压缩包放入一个本地文件夹，保留原文件名。
 

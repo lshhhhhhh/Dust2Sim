@@ -15,6 +15,12 @@ python cs2sim.py scrim --map inferno --pro --strict --rounds 1 --seed 100 --repl
 
 省略地图参数且未设置地图环境变量时，默认加载 Dust II。原有脚本仍可导入 `map_dust2`。地图名取自首拍的 `board.map`，节点和路线以当前地图为准。默认演示使用 `easy_bot.py`。
 
+## 草车上二楼
+
+从 A 小或大坑附近前往二楼时，脚本可以直接移动到 `board.entrances.balcony`。寻路会比较草车和锅炉房的距离。走草车时，选手依次跳到车旁的木桶、车头和阳台外沿，再越过栏杆。只想上草车架枪时，可以把目标设为 `board.entrances.hay_cart`。
+
+读取导航时请使用首拍的 `board.navigation`。安装器和裁判会根据原地图生成 `inferno/navigation-inferno-hay.json`，旧版 `inferno/navigation-inferno.json` 保留给历史录像使用。
+
 ## 投掷路线
 
 首拍读取 `board.utility.lineups`，到位后从 `me.lineups` 确认能否出手。原有 49 个战术名称保留，部分起点、落点和飞行时间有变。以前写死的站位与目标组合可能失效。[两张图的投掷校验规则](utility.md)相同。

@@ -12,9 +12,17 @@ CACHE = ROOT / ".cache"
 DUST2_VPK_SHA1 = "7dc529cd65d843a2b8a98c297e79b9923dd70a5d"
 
 
-def compatible_server(game):
+def compatible_server(game, map_name="de_dust2"):
     version = next(line.partition("=")[2] for line in (game / "csgo/steam.inf").read_text().splitlines()
                    if line.startswith("ServerVersion="))
+    if map_name == "de_inferno":
+        if version == "2000952":
+            with (game / "csgo/maps/de_inferno.vpk").open("rb") as f:
+                if hashlib.file_digest(f,"sha256").hexdigest() == "21b8b4f47b267a31904c628f3b6e444c0cbc52e6fc1fde82a09104c82a9c6bc1":
+                    return version
+        raise ValueError(f"Unverified Inferno map or server version {version}")
+    if map_name != "de_dust2":
+        raise ValueError("Unknown recorder map")
     if version == "2000950":
         return version
     if version == "2000952":

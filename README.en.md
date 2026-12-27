@@ -6,6 +6,8 @@ CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Pyt
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins. A 12–12 score ends in a draw by default. Add `--overtime 4` to play up to four MR3 periods.
 
+**2.4.2** [Inferno balcony route](docs/inferno.md#草车上二楼). Both teams can climb from Short or Pit via the barrel and truck cab, then vault the balcony railing. The native DEM recorder supports both the original and updated Inferno navigation files.
+
 **2.4.1** [Fire damage and bullet tagging](docs/hit-response.md). Fire damage ramps up with the age of the fire, reaching 8 HP per 0.2 seconds after about two seconds. Fire does not slow players. Bullet hits temporarily reduce ground speed based on the attacking weapon, held equipment and time between hits. Both maps use the same rules in Standard and Pro.
 
 **2.4.0** [Weapon timing and calibration](docs/calibration-2.4.md). Switching, drawing a pickup, returning from a grenade and reloading use per-weapon timing. Reloads discard the rounds left in the old magazine. Updated target acquisition, hit regions, smoke sprays and the Glock-18, MAC-10 and Desert Eagle curves. Removed the radio accuracy penalty. AWP first shots from a held angle use timing, aim error and tracking data from professional demos.
