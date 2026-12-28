@@ -127,7 +127,11 @@ if __name__ == "__main__" and sys.argv[-1] in ("dust2", "inferno"):
             f = g.step({})
         assert not f["fires"] and not g.burn_fields
         assert not any(z["kind"] == "fire" for z in g.observe(who)["me"]["zones"])
-        assert counts == sorted(counts) and counts[-1] == len(burn_pattern(key, bool(who)))
+        # A recorded cell may appear between the final 5 Hz sample and
+        # expiry. Never move it earlier just to display the full pattern.
+        pattern = burn_pattern(key, bool(who))
+        assert counts == [sum(onset*1000 <= t*200*64 for onset, _ in pattern)
+                          for t in range(life)], key
         return counts, damage
 
     for key, spec in LINEUPS.items():

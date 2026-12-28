@@ -7,11 +7,12 @@ import unittest
 
 from league import (FLASH_TICKS, SMOKE_TRAVEL_TICKS, THROW_WINDUP, area_path,
                     flash_path, TRAVEL_TICKS, throw_solution)
-from cs2_map import AIR_NEXT, EDGES, SPAWNS, SITES, WALK_GOAL, XYZ, world
+from cs2_map import AIR_NEXT, EDGES, SCALE, SPAWNS, SITES, WALK_GOAL, XYZ, world
 from native.utility_tape import utility_track
 from seats import SeatGame
 from team_buy import BUY_TICKS
-from utility_lineups import LINEUPS, find_lineup, lineups_from, world_track
+from utility_lineups import (LINEUPS, RECOMMENDED, find_lineup, lineup_options,
+                             lineup_table, lineups_from, world_track)
 
 
 def place(game, seat, node):
@@ -63,8 +64,80 @@ class LineupTests(unittest.TestCase):
                         seen.add(n)
             self.assertFalse(sources-seen)
 
+    def test_crate_is_a_valid_recorded_landing_but_not_a_walk_or_direct_throw_goal(self):
+        target = 1182
+        self.assertNotEqual(WALK_GOAL[target],target)
+        name = find_lineup("fire",7026,target)
+        self.assertIsNotNone(name)
+        self.assertEqual(throw_solution("fire",7026,target)[0], name)
+        self.assertIsNone(throw_solution("fire",1247,target))
+        self.assertIsNone(throw_solution("fire",7026,target,XYZ[1247]))
+        place(self.game,1,7026)["fire"] = 1
+        place(self.game,8,1247)
+        steps = THROW_WINDUP + LINEUPS[name].travel_ticks
+        self.game.step({1:self.game.decode(1,json.dumps(dict(action=["fire",target])))})
+        for _ in range(steps-1):
+            f = self.game.step({})
+        self.assertEqual(f["fires"][0]["lineup"],name)
+        self.assertEqual(f["units"][8][2],100)
+        for _ in range(20):
+            f = self.game.step({})
+        self.assertEqual(f["units"][8][2],0)
+
+    def test_groups_never_share_throw_permissions(self):
+        self.assertEqual(set(self.table), set(RECOMMENDED))
+        self.assertLess(len(self.table), len(LINEUPS))
+        members = []
+        for key in self.table:
+            group = lineup_options(key)
+            self.assertEqual(group[0], key)
+            members.extend(group)
+            for name in group:
+                self.assertEqual(lineup_options(name), group)
+                self.assertEqual(LINEUPS[name].kind, LINEUPS[key].kind)
+        self.assertCountEqual(members, list(LINEUPS))
+        self.assertIn("FIRE_3440_1182", self.table)
+
+    def test_first_tick_keeps_seat_data_independent(self):
+        game = SeatGame(10, 31)
+        for seat in range(10):
+            obs = json.loads(game.encode(seat))
+            self.assertEqual(obs["me"]["id"], seat)
+            self.assertEqual(obs["board"], json.loads(json.dumps(game.header())))
+
+    def test_cached_choices_keep_exact_height_and_recheck_at_release(self):
+        name = "FIRE_3440_1182"
+        # The same node just above and below the allowed vertical offset.
+        x,y,z = XYZ[3440]
+        inside = [x,y,z+11.999/SCALE]
+        outside = [x,y,z+12.001/SCALE]
+        for feet, valid in ((inside, True), (outside, False), (tuple(inside), True)):
+            self.assertEqual(name in lineups_from(3440, feet), valid)
+            self.assertEqual(find_lineup("fire",3440,1182,feet) == name, valid)
+
+    def test_fast_packet_is_wire_equivalent_and_has_no_mutable_aliases(self):
+        game = self.game
+        name = next(n for n in LINEUPS if n not in RECOMMENDED)
+        node = min(LINEUPS[name].sources)
+        place(game,0,node)
+        game.inboxes[0] = [{"text":"ready","sender":2}]
+        game.match_info = {"score":[3,4], "attack_team":0, "previous":{2:(1,"radio")}}
+        expected = json.loads(game.encode(0))
+        local = game.local_observation(0)
+        self.assertEqual(local, expected)
+        self.assertEqual(local["match"]["previous"], {"2":[1,"radio"]})
+        local["match"]["score"][0] = 40
+        local["match"]["previous"]["2"].clear()
+        local["radio"][0]["text"] = "changed"
+        local["me"]["lineups"].append("FAKE")
+        local["me"]["lineup_variants"][name][1] = -1
+        local["teammates"][0]["pos"].clear()
+        self.assertEqual(game.local_observation(0),expected)
+        self.assertEqual(json.loads(game.encode(0)),expected)
+
     def test_table_is_executable_and_preserves_requested_targets(self):
-        self.assertEqual(set(self.table), set(LINEUPS))
+        complete = lineup_table()
+        self.assertEqual(set(complete), set(LINEUPS))
         for name, row in LINEUPS.items():
             with self.subTest(name=name):
                 self.assertEqual(row.targets, {row.target})
@@ -77,8 +150,10 @@ class LineupTests(unittest.TestCase):
                     self.assertLessEqual(math.dist(a[1:],b[1:])*64,1100*(b[0]-a[0]))
                     self.assertTrue(cover.MESH.is_visible(a[1:],b[1:]))
                 self.assertTrue(row.sources.isdisjoint(row.targets))
-                self.assertEqual(self.table[name]["sources"], sorted(row.sources))
-                self.assertEqual(self.table[name]["targets"], sorted(row.targets))
+                self.assertEqual(complete[name]["sources"], sorted(row.sources))
+                self.assertEqual(complete[name]["targets"], sorted(row.targets))
+                if name in self.table:
+                    self.assertEqual(self.table[name],complete[name])
                 for node in row.sources:
                     self.assertEqual(WALK_GOAL[node], node)
                     self.assertNotIn(node,AIR_NEXT)
@@ -91,12 +166,18 @@ class LineupTests(unittest.TestCase):
                 game = SeatGame(10, 31)
                 game.turn = BUY_TICKS
                 place(game, 0, start)[row.kind] = 1
+                me = game.observe(0)["me"]
+                self.assertEqual(name in me["lineups"],name in self.table)
+                if name not in self.table:
+                    self.assertEqual(me["lineup_variants"][name],[row.kind,row.target,row.travel_ticks])
                 frames = prepare(game, [row.kind, row.target])
                 release, = frames[-1]["throw_events"]
                 self.assertEqual(release["lineup"], name)
                 self.assertEqual(release["travel_ticks"], row.travel_ticks)
                 self.assertFalse(game.units[0][row.kind])
+                self.assertEqual(game.local_observation(0),json.loads(game.encode(0)))
                 frames.extend(game.step({}) for _ in range(row.travel_ticks))
+                self.assertEqual(game.local_observation(0),json.loads(game.encode(0)))
                 event, = frames[-1]["area_events"] + frames[-1]["bursts"]
                 self.assertEqual((event["lineup"], event["node"]), (name, row.target))
                 self.assertEqual(frames[-1]["t"]-release["at"], event["travel_ticks"])
@@ -109,6 +190,23 @@ class LineupTests(unittest.TestCase):
                 self.assertTrue(all(x[0]<y[0] for x,y in zip(job["path"],job["path"][1:])))
                 self.assertEqual([p[1:] for p in job["path"]],[list(p[1:]) for p in track])
                 self.assertEqual(job["end"], round((THROW_WINDUP+row.travel_ticks)*64/5))
+
+    def test_measured_smoke_takes_priority_over_ground_substitution(self):
+        from cs2_map import smoke_landing
+        checked = 0
+        for name,row in LINEUPS.items():
+            if row.kind != "smoke" or smoke_landing(row.target)==row.target:
+                continue
+            start = min(row.sources)
+            self.assertEqual(area_path(start,row.target,kind="smoke"),
+                             area_path(start,row.target,kind="smoke",exact=True))
+            self.assertEqual(throw_solution("smoke",start,row.target)[0],name)
+            # An unregistered throw still uses the original ground rule.
+            alternative = smoke_landing(row.target)
+            self.assertEqual(area_path(alternative,row.target,kind="smoke"),
+                             area_path(alternative,alternative,kind="smoke",exact=True))
+            checked += 1
+        self.assertGreater(checked,0)
 
     def test_recorded_fire_and_smoke_interaction(self):
         row = self.table["A_CAR_FIRE"]

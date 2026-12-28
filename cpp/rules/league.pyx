@@ -254,11 +254,15 @@ def _direct(kind, feet, target, duration):
 def _solution(kind, source, target, feet, duration):
     if not (0 <= source < len(XYZ) and 0 <= target < len(XYZ)):
         return None
-    if source in AIR_NEXT or target in AIR_NEXT or (target != source and WALK_GOAL[target] != target):
+    if source in AIR_NEXT or target in AIR_NEXT:
         return None
     name = find_lineup(kind, source, target, feet)
     if name:
         return name, sampled_track(name), world_track(name)
+    # A measured grenade can land on a crate the thrower cannot walk onto.
+    # This exception applies only to the complete, position-checked setup.
+    if target != source and WALK_GOAL[target] != target:
+        return None
     samples = _direct(kind,feet,target,duration)
     if not samples:
         return None
@@ -307,7 +311,7 @@ def area_path(source,target,travel_ticks=AREA_TICKS,*,kind=None,exact=False):
         kind = {SMOKE_TRAVEL_TICKS:"smoke", FIRE_TRAVEL_TICKS:"fire"}.get(travel_ticks,"he")
     if not 0 <= target < len(XYZ):
         return ()
-    if kind == "smoke" and not exact:
+    if kind == "smoke" and not exact and not find_lineup(kind,source,target):
         target = smoke_landing(target)
     solution = throw_solution(kind,source,target)
     return tuple(list(p[:2]) for p in solution[1]) if solution else ()
@@ -531,7 +535,7 @@ class LeagueGame(GroundGame, Game):
                                  smoke_extinguish_radius=SMOKE_EXTINGUISH_RADIUS,
                                  reach_by_kind=REACH_BY_KIND.copy(),
                                  travel_by_kind={**TRAVEL_TICKS,"flash":FLASH_TICKS},
-                                 lineups=lineup_table(),throw_policy="recorded_or_clear_arc",
+                                 lineups=lineup_table(recommended=True),throw_policy="recorded_or_clear_arc",
                                  fire_radius=FIRE_RADIUS,fire_ticks=FIRE_TICKS,ct_fire_ticks=CT_FIRE_TICKS,
                                  fire_cell_reach=CELL_REACH,
                                  fire_first_ticks=FIRE_FIRST,fire_full_ticks=FIRE_FULL,fire_max_hp=FIRE_PEAK,
@@ -986,8 +990,10 @@ class LeagueGame(GroundGame, Game):
         if not u[kind] or self.turn < throw_ready_at(u):
             return
         requested = args[0]
-        target = smoke_landing(requested) if kind=="smoke" and len(args)==1 else requested
         feet = self.coordinate(u)
+        target = requested
+        if kind=="smoke" and len(args)==1 and not find_lineup(kind,u["pos"],requested,feet):
+            target = smoke_landing(requested)
         if self.airborne_thrower(u) or not throw_solution(kind,u["pos"],target,feet):
             return
         release = self.turn + THROW_WINDUP

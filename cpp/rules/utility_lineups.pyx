@@ -22,6 +22,28 @@ LINEUPS = {key: Lineup(r["label"], r["kind"], r["target"], r["travel_ticks"],
                        frozenset(r["sources"]), frozenset([r["target"]]))
            for key, r in _RECORDS.items()}
 
+# Groups are for discovery only. Never combine their launch sites or targets.
+RECOMMENDED = {k:v for k,v in LINEUPS.items() if "variant_of" not in _RECORDS[k]}
+
+
+def _group_index():
+    groups = {key:[key] for key in RECOMMENDED}
+    for key, r in _RECORDS.items():
+        if "variant_of" in r:
+            leader = r["variant_of"]
+            if leader not in groups or RECOMMENDED[leader].kind != LINEUPS[key].kind:
+                raise ValueError(f"Invalid lineup group for {key}")
+            groups[leader].append(key)
+    return {k:tuple(group) for k,group in groups.items()}
+
+
+_GROUPS = _group_index()
+
+
+def lineup_options(name):
+    """Related routes, recommendation first. Each needs its own source and target."""
+    return _GROUPS[_RECORDS[name].get("variant_of",name)]
+
 
 @lru_cache(maxsize=256)
 def burn_pattern(name, ct):
@@ -82,12 +104,42 @@ def _at_release(name, node, feet):
     return cover.MESH.is_visible(PACK.world(cover.eye(feet)), world_track(name)[0][1:])
 
 
+@lru_cache(maxsize=8192)
+def _at_position(node, feet):
+    # Only static geometry enters this key. Do not round coordinates: two
+    # positions on the same node can be on opposite sides of a throw limit.
+    names = _BY_ORIGIN[node]
+    if feet == tuple(XYZ[node]):
+        return names
+    return tuple(n for n in names if _at_release(n, node, feet))
+
+
 def lineups_from(node, feet=None):
     """Available setups by position only. Equipment and readiness are separate."""
     names = _BY_ORIGIN.get(node, ())
     if not names or feet is None:
         return names
-    return tuple(n for n in names if _at_release(n, node, feet))
+    return _at_position(node, tuple(feet))
+
+
+@lru_cache(maxsize=4096)
+def _menu(names):
+    # Cache only immutable data. A seat may edit its copy of any message.
+    featured = tuple(n for n in names if n in RECOMMENDED)
+    variants = tuple((n, LINEUPS[n].kind, LINEUPS[n].target, LINEUPS[n].travel_ticks)
+                     for n in names if n not in RECOMMENDED)
+    return featured, variants
+
+
+def add_lineups(own, node, feet):
+    names = lineups_from(node, feet)
+    if not names:
+        own["lineups"] = []
+        return
+    featured, variants = _menu(names)
+    own["lineups"] = list(featured)
+    if variants:
+        own["lineup_variants"] = {n:[k,t,d] for n,k,t,d in variants}
 
 
 def find_lineup(kind, source, target, feet=None):
@@ -99,8 +151,9 @@ def find_lineup(kind, source, target, feet=None):
     return None
 
 
-def lineup_table():
-    """First-tick JSON for scripts that do not import referee modules."""
+def lineup_table(*, recommended=False):
+    """The seat header requests the shortlist. Offline tools can read all routes."""
+    book = RECOMMENDED if recommended else LINEUPS
     return {name: dict(label=row.label, kind=row.kind, target=row.target,
                        travel_ticks=row.travel_ticks, sources=sorted(row.sources),
-                       targets=sorted(row.targets)) for name, row in LINEUPS.items()}
+                       targets=sorted(row.targets)) for name, row in book.items()}

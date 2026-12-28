@@ -173,9 +173,8 @@ if __name__ == "__main__":
     parser.add_argument("output",type=Path)
     args = parser.parse_args()
     rows = g.collect(args.folder)
-    named = compile_named(rows)
+    named = json.loads((g.ROOT/'inferno_throws.json').read_bytes())
     print("Presets",len(named), "named", sum("demo" in v for v in named.values()), "from demos")
-    data = g.catalogue([r for r in rows if valid(r)], calls=(), labels=label, initial=named,
-                       limits=[("fire",28),("flash",28),("he",20)])
+    data = g.catalogue(rows, calls=(), labels=label, initial=named)
     print(Counter(r["kind"] for r in data.values()))
     args.output.write_text(json.dumps(data,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf8")

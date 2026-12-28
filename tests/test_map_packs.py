@@ -20,6 +20,32 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class MapPackTests(unittest.TestCase):
+    def test_dust2_native_catalogue_matches_file(self):
+        import dust2_pack
+        from types import SimpleNamespace
+        data = (ROOT / "dust2_throws.json").read_bytes()
+        expected = dust2_pack.lineups()
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(dust2_pack, "__file__", str(Path(folder) / "dust2_pack.py")), \
+             patch.dict(sys.modules, dust2_catalogue=SimpleNamespace(DATA=data)):
+            self.assertEqual(dust2_pack.lineups(), expected)
+
+    def test_native_checker_and_full_awpy_can_import_in_either_order(self):
+        from importlib.util import find_spec
+        if find_spec("awpy") is None:
+            self.skipTest("Standalone player kit has no DEM toolkit")
+        for imports in ("import cover, awpy", "import awpy, cover"):
+            with self.subTest(imports=imports):
+                script = imports + """
+import awpy._awpy
+from cs2_map import ASSETS, MAP_NAME
+other = awpy._awpy.VisibilityChecker(ASSETS / (MAP_NAME + ".mesh"))
+start, end = (0., 0., 32.), (10., 10., 32.)
+assert other.is_visible(start, end) == cover.MESH.is_visible(start, end)
+assert awpy.VisibilityChecker is awpy._awpy.VisibilityChecker
+"""
+                subprocess.run([sys.executable,"-B","-c",script],cwd=ROOT,check=True)
+
     def test_legacy_imports_share_data_and_caches(self):
         self.assertIs(dust2sim.main, cs2sim.main)
         self.assertIs(cs2sim.regulation, runner.regulation)

@@ -64,11 +64,13 @@ def match(files, seed, accounts, strict, record, captains=DEFAULT_CAPTAINS, matc
     policies = [read_player(p) for p in files]
     memories = [{} for _ in files] if map_memory is None else [unpack(s) for s in snapshots]
     frames = [game.frame()] if record else []
+    # A custom referee can override the wire protocol. Only the built-in
+    # referee knows how to copy its own packets without sharing mutable state.
+    local = game.local_observation if type(game) is SeatGame else None
     while not game.done:
         orders = {}
         for i,policy in enumerate(policies):
-            # JSON boundary prevents accidental mutation of the local referee's observation.
-            obs = json.loads(game.encode(i))
+            obs = local(i) if local is not None else json.loads(game.encode(i))
             orders[i] = game.decode(i,json.dumps(policy(obs,memories[i])))
         frame = game.step(orders)
         if record:

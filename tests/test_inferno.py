@@ -28,7 +28,7 @@ if __name__ == "__main__" and "--child" in sys.argv:
     from locomotion import Rail
     from map_inferno import VIP, LOW_WALL, SILL, BOILER_DOWN, B_JUMPS, B_SUPPORTS, B_TOPS, world
     from map_inferno import A_JUMPS, A_SUPPORTS, A_TOPS
-    from utility_lineups import LINEUPS, lineups_from, find_lineup
+    from utility_lineups import LINEUPS, RECOMMENDED, lineups_from, find_lineup, lineup_table, lineup_options
     from league import THROW_WINDUP
     from team_buy import BUY_TICKS
     from native.utility_tape import utility_track
@@ -385,9 +385,13 @@ if __name__ == "__main__" and "--child" in sys.argv:
 
         def test_lineups(self):
             book = json.loads(SeatGame(10,31).encode(0))["board"]["utility"]["lineups"]
-            self.assertEqual(set(book), set(LINEUPS))
-            self.assertEqual(Counter(k.kind for k in LINEUPS.values()),
-                             dict(smoke=21,flash=28,he=20,fire=28))
+            self.assertEqual(set(book), set(RECOMMENDED))
+            self.assertLess(len(book),len(LINEUPS))
+            self.assertCountEqual([n for key in book for n in lineup_options(key)],list(LINEUPS))
+            complete = lineup_table()
+            counts = Counter(k.kind for k in LINEUPS.values())
+            for kind, previous in dict(smoke=21,flash=28,he=20,fire=28).items():
+                self.assertGreaterEqual(counts[kind], previous)
             for name,row in LINEUPS.items():
                 with self.subTest(name=name):
                     import cover
@@ -400,12 +404,22 @@ if __name__ == "__main__" and "--child" in sys.argv:
                         self.assertLessEqual(math.dist(a[1:],b[1:])*64,1100*(b[0]-a[0]))
                         self.assertTrue(cover.MESH.is_visible(a[1:],b[1:]))
                         self.assertTrue(cover.MESH.is_visible(b[1:],a[1:]))
-                    self.assertTrue(row.sources.isdisjoint(A_SUPPORTS))
-                    self.assertTrue(row.sources.isdisjoint(B_SUPPORTS))
+                    # Legacy ground lineups cannot migrate onto props. A
+                    # newly recorded throw may start on a reachable perch.
+                    from utility_lineups import _RECORDS
+                    for node in row.sources & (A_SUPPORTS.keys() | B_SUPPORTS.keys()):
+                        record = _RECORDS[name]
+                        self.assertIn("demo",record)
+                        pos = world(XYZ[node])
+                        self.assertLess(math.dist(pos,(A_SUPPORTS | B_SUPPORTS)[node]), .1)
+                        self.assertLessEqual(abs(pos[2]-world(XYZ[record["anchor"]])[2]),12)
+                        self.assertTrue(cover.MESH.is_visible(world(cover.eye(XYZ[node])), track[0][1:]))
                     self.assertIn(row.target, row.targets)
                     self.assertTrue(row.sources.isdisjoint(row.targets))
-                    self.assertEqual(sorted(row.sources),book[name]["sources"])
-                    self.assertEqual(sorted(row.targets),book[name]["targets"])
+                    self.assertEqual(sorted(row.sources),complete[name]["sources"])
+                    self.assertEqual(sorted(row.targets),complete[name]["targets"])
+                    if name in book:
+                        self.assertEqual(book[name],complete[name])
                     for start in row.sources:
                         self.assertEqual(WALK_GOAL[start],start)
                         self.assertIn(name, lineups_from(start))
@@ -418,13 +432,18 @@ if __name__ == "__main__" and "--child" in sys.argv:
                     unit["pos"] = min(row.sources)
                     g.coordinate(unit)
                     unit[row.kind] = 1
-                    self.assertIn(name, g.observe(0)["me"]["lineups"])
+                    me = g.observe(0)["me"]
+                    self.assertEqual(name in me["lineups"],name in book)
+                    if name not in book:
+                        self.assertEqual(me["lineup_variants"][name],[row.kind,row.target,row.travel_ticks])
                     frames = [g.frame(),g.step({0:g.decode(0,json.dumps(dict(action=[row.kind,row.target])))})]
                     frames.extend(g.step({}) for _ in range(THROW_WINDUP-1))
                     release, = frames[-1]["throw_events"]
                     self.assertEqual((release["lineup"],release["travel_ticks"]), (name,row.travel_ticks))
                     self.assertFalse(g.units[0][row.kind])
+                    self.assertEqual(g.local_observation(0),json.loads(g.encode(0)))
                     frames.extend(g.step({}) for _ in range(row.travel_ticks))
+                    self.assertEqual(g.local_observation(0),json.loads(g.encode(0)))
                     event, = frames[-1]["area_events"] + frames[-1]["bursts"]
                     self.assertEqual((event["lineup"],event["node"]), (name,row.target))
                     self.assertEqual(frames[-1]["t"]-release["at"],row.travel_ticks)

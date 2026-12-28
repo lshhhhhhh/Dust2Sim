@@ -3,7 +3,8 @@ import sys,json,argparse
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'native')]
-import map_dust2 as m
+import cs2_map as m
+import cover
 from game import SMOKE_TICKS
 from utility_lineups import LINEUPS
 import record_demo
@@ -11,7 +12,7 @@ import record_demo
 def make(events):
     units=[[*m.XY[n],100,0,n] for team in m.SPAWNS for n in team]
     kit=[[0,'pistol',0,0,0,0,0] for _ in units]
-    header=dict(map=m.MAP_NAME,build=2000950,
+    header=dict(map=m.MAP_NAME,build=m.PACK.build,
                 tick_ms=200,navigation=m.navigation_path())
     frames=[]
     for t in range(max(a for a,_ in events)+SMOKE_TICKS+4):
@@ -25,7 +26,8 @@ def bake(output, events, server, port):
     output.parent.mkdir(parents=True,exist_ok=True)
     src=output.with_suffix('.data')
     src.write_text(json.dumps(tape,separators=(',',':')),'utf8')
-    expected=[dict(tick=at*64//5,node=n,xyz=[round(-2476+4.4*m.XYZ[n][0],2),round(3239-4.4*m.XYZ[n][1],2),round(4.4*m.XYZ[n][2]+7,2)]) for at,n in events]
+    expected=[dict(tick=at*64//5,node=n,xyz=[round(x,2),round(y,2),round(z+7,2)])
+              for at,n in events for x,y,z in [m.world(m.XYZ[n])]]
     output.with_suffix('.plan.json').write_text(json.dumps(expected),'utf8')
     args=argparse.Namespace(replay=src,output=output,round=1,start=0,seconds=None,model=[],port=port,
                        server=server.resolve(),fire_audit=output.with_suffix('.fire.log'))
@@ -35,6 +37,8 @@ def targets():
     # Include recommended aims, every accepted alternate, and the ground
     # substitution actually selected when a throw is directed to a ledge.
     named=set().union(*(r.targets | {r.target} for r in LINEUPS.values() if r.kind=='smoke'))
+    if m.MAP == 'inferno':
+        return named | set(cover.baked_nodes())
     sites=set(m.ENTRANCES.values())|set(m.SITES.values())|set(m.SMOKE_SPOTS.values())
     # Historic B tunnel, platform, mid and post-plant throws outside the table.
     extra={4854,9743,9031,1627,9540,9545,889,1420,8468,5202,9943,9276,

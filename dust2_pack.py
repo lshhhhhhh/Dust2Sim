@@ -33,7 +33,14 @@ def locations(nodes, goals, landmark):
 
 
 def lineups():
-    return json.loads(Path(__file__).with_name("dust2_throws.json").read_bytes())
+    try:
+        data = Path(__file__).with_name("dust2_throws.json").read_bytes()
+    except FileNotFoundError:
+        # The Dust II ladder bundles the exact same bytes with its signed-off
+        # native modules instead of sending both maps with every match.
+        from dust2_catalogue import DATA
+        data = DATA
+    return json.loads(data)
 
 
 PACK = MapPack(

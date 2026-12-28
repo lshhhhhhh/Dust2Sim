@@ -2,4 +2,5 @@ include release.json requirements.txt
 include smoke_data/de_dust2.smk dust2_throws.json tools/maps/dust2_smoke_anchors.json
 include smoke_data/de_inferno.smk inferno_throws.json tools/maps/inferno_setups.json
 include tools/inferno-files.json tools/import_inferno.py tools/import_map.py tools/map-files.json
+include tools/maps/utility_pins.json tools/maps/group_utility.py tools/maps/build_utility.py
 recursive-include cpp *.cpp *.hpp *.pyx *.pxd

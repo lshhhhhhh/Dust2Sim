@@ -17,11 +17,16 @@ from scipy.spatial import cKDTree
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import cover
-from cs2_map import MAP, XYZ, world, WALK_GOAL, AIR_NEXT, smoke_landing, EDGES
+from cs2_map import MAP, XYZ, world, WALK_GOAL, AIR_NEXT, EDGES
 
 XYZ_CS = np.asarray([world(p) for p in XYZ])
 GROUND = [i for i, goal in enumerate(WALK_GOAL) if i == goal and i not in AIR_NEXT]
 TREE = cKDTree(XYZ_CS[GROUND, :2])
+# A thrower needs somewhere to stand. A projectile does not. Exclude
+# synthetic in-flight samples, but keep ledges and otherwise isolated props.
+LANDINGS = [i for i in range(len(XYZ)) if i not in AIR_NEXT]
+LANDING_TREE = cKDTree(XYZ_CS[LANDINGS, :2])
+BURST_TREE = cKDTree(XYZ_CS[LANDINGS])
 BAKED = (set(json.loads(Path(__file__).with_name('dust2_smoke_anchors.json').read_bytes()))
          if MAP == "dust2" else set(cover.baked_nodes()))
 clear = cover.MESH.is_visible
@@ -71,13 +76,13 @@ def candidate(row, skips):
         return
     od, source = min(possible)
     possible = []
-    for i in TREE.query_ball_point(dst[:2], 40):
-        node = GROUND[i]
-        if kind=='smoke' and smoke_landing(node)!=node:
-            continue
+    for i in LANDING_TREE.query_ball_point(dst[:2], 40):
+        node = LANDINGS[i]
         b=XYZ_CS[node]
         dz=dst[2]-b[2]
-        if not -6 <= dz <= dict(smoke=24, fire=32, he=120, flash=480)[kind]:
+        # HE and flash keep the actual XYZ in the tape. The target ID is
+        # just a nearby aiming reference, not a floor under the burst.
+        if kind in ('fire','smoke') and not -6 <= dz <= (24 if kind=='smoke' else 32):
             continue
         end=lift(b,7 if kind=='smoke' else 4)
         goal=lift(dst,5 if kind=='fire' else 1)
@@ -86,6 +91,25 @@ def candidate(row, skips):
         d=math.dist(dst[:2],b[:2])
         possible.append((d+(.4 if kind in ('smoke','fire') else .01)*abs(dz-6)
                          -(12 if kind=='smoke' and node in BAKED else 0),node))
+    if not possible and kind in ('he','flash'):
+        # A pop over a wall or roof may have no navigation point directly
+        # below it. Pick a visible aim reference, never move the explosion.
+        from league import HE_RADIUS, EFFECT_RADIUS, SCALE
+        radius = (HE_RADIUS if kind == "he" else EFFECT_RADIUS)*SCALE
+        checked = 0
+        while checked < len(LANDINGS) and not possible:
+            size = min(len(LANDINGS), max(8, checked*4))
+            distances, indices = BURST_TREE.query(dst,k=size,distance_upper_bound=radius)
+            for distance,i in zip(distances[checked:],indices[checked:]):
+                if not math.isfinite(distance):
+                    break
+                node = LANDINGS[i]
+                if clear(dst,lift(XYZ_CS[node],4)):
+                    possible.append((float(distance),node))
+                    break
+            if not math.isfinite(distances[-1]):
+                break
+            checked = size
     if not possible:
         skips['target'] += 1
         return
@@ -106,13 +130,17 @@ def candidate(row, skips):
                 dest=dst,demo_tick=row['t'],ticks=math.floor(row['flight']*5/64+.5),quality=round(od+td,2),track=track)
 
 
-def collect(folder):
+def collect(folder, *, audit=None):
     skips=Counter()
     result=[]
     for f in sorted(folder.glob('*.json.gz')):
         for row in json.loads(gzip.decompress(f.read_bytes())):
             skips[row['kind']] += 1
-            sample=candidate(row,skips)
+            reasons=Counter()
+            sample=candidate(row,reasons)
+            skips.update(reasons)
+            if audit is not None:
+                audit[row['kind']].update(reasons or ['mapped'])
             if sample:
                 result.append(dict(sample,demo=f.name[:16]))
     print('Input and rejected:',skips,flush=True)
@@ -191,12 +219,14 @@ def setup(r):
     return sorted(reached)
 
 
-def catalogue(rows, *, calls=CALLS, labels=label, initial=None, limits=None):
+def catalogue(rows, *, calls=CALLS, labels=label, initial=None, check=None, audit=None):
     names=dict(initial or {})
     used={(r["kind"],n,r["target"]) for r in names.values() for n in r["sources"]}
     def add(r, name, desc, count):
         # Count all real attempts for popularity, but only export smooth
         # tracks that clear the map after final node snapping.
+        if name in names:
+            return False
         track=r["track"]
         # Engine detonation coordinates and a snapped landing can differ
         # from the last projectile tick. Avoid a one-frame lateral jump.
@@ -209,24 +239,39 @@ def catalogue(rows, *, calls=CALLS, labels=label, initial=None, limits=None):
                 break
         if any(math.dist(a[1:],b[1:])*64>1100*(b[0]-a[0]) for a,b in zip(track,track[1:])):
             return False
+        if not all(clear(b[1:],a[1:]) for a,b in zip(track,track[1:])):
+            return False
         nodes=setup(r)
         keys={(r['kind'],n,r['target']) for n in nodes}
         if used & keys or r['target'] in nodes:
             return False
-        used.update(keys)
-        names[name]=dict(label=desc,kind=r['kind'],target=r['target'],travel_ticks=r['ticks'],
+        entry=dict(label=desc,kind=r['kind'],target=r['target'],travel_ticks=r['ticks'],
                          sources=nodes,anchor=r['source'],demo=r['demo'],release=r['demo_tick'],
                          support=count,track=track)
+        if check is not None and not check(entry):
+            return False
+        used.update(keys)
+        names[name]=entry
         return True
-    for kind,limit in (limits or [('smoke',48),('fire',32),('flash',36),('he',24)]):
+    for kind in ('smoke','fire','flash','he'):
         subset=[r for r in rows if r['kind']==kind and r['ticks']>=3]
+        if not subset:
+            continue
+        stats = audit[kind] if audit is not None else Counter()
+        stats["short_flight"] += sum(r["kind"] == kind and r["ticks"] < 3 for r in rows)
         scales=np.array([100,100,42,76,76,45])
-        points=np.array([np.r_[XYZ_CS[r['source']],XYZ_CS[r['target']]] for r in subset])
+        def point(source, r):
+            end = r['track'][-1][1:] if kind in ('he','flash') else XYZ_CS[r['target']]
+            return np.r_[XYZ_CS[source],end]
+        points=np.array([point(r['source'], r) for r in subset])
         tree=cKDTree(points/scales)
         support=tree.query_ball_point(points/scales,1.20,return_length=True)
         selected=set()
+        for entry in names.values():
+            if entry["kind"] == kind:
+                selected.update(tree.query_ball_point(point(entry["anchor"], entry)/scales,2.1))
         for name,desc,origin,target in calls:
-            if not name.endswith('_'+kind.upper()):
+            if name in names or not name.endswith('_'+kind.upper()):
                 continue
             d1=np.linalg.norm(points[:,:3]-origin,axis=1)
             d2=np.linalg.norm(points[:,3:]-target,axis=1)
@@ -238,15 +283,20 @@ def catalogue(rows, *, calls=CALLS, labels=label, initial=None, limits=None):
                 raise ValueError('Duplicate '+name)
             selected.update(tree.query_ball_point(points[best]/scales,2.1))
         rank=sorted(range(len(subset)),key=lambda i:-(support[i]**.8)/(1+max(0,subset[i]['quality'])/110))
-        count=sum(v['kind']==kind for v in names.values())
         for i in rank:
-            if count>=limit:break
-            if i in selected or support[i]<3:continue
+            if i in selected:
+                stats['represented'] += 1
+                continue
+            if support[i]<3:
+                stats['low_support'] += 1
+                continue
             r=subset[i]
             desc=labels(r['source'])+' → '+labels(r['target'])+dict(he='雷',smoke='烟',fire='火',flash='闪')[kind]
             if add(r,f"{kind.upper()}_{r['source']}_{r['target']}",desc,int(support[i])):
-                count+=1
+                stats['added'] += 1
                 selected.update(tree.query_ball_point(points[i]/scales,2.1))
+            else:
+                stats['rejected_setup'] += 1
     return names
 
 
@@ -257,7 +307,7 @@ if __name__=='__main__':
     parser.add_argument('folder',type=Path)
     parser.add_argument('output',type=Path)
     options=parser.parse_args()
-    catalog=catalogue(collect(options.folder))
+    catalog=catalogue(collect(options.folder),initial=json.loads((ROOT/'dust2_throws.json').read_bytes()))
     options.output.write_text('{\n'+',\n'.join(json.dumps(k)+':'+json.dumps(v,ensure_ascii=False,separators=(',',':'))
         for k,v in catalog.items())+'\n}\n', encoding='utf8')
     print('Presets', Counter(r['kind'] for r in catalog.values()))

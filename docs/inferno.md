@@ -23,24 +23,25 @@ python cs2sim.py scrim --map inferno --pro --strict --rounds 1 --seed 100 --repl
 
 ## 投掷路线
 
-首拍读取 `board.utility.lineups`，到位后从 `me.lineups` 确认能否出手。原有 49 个战术名称保留，部分起点、落点和飞行时间有变。以前写死的站位与目标组合可能失效。[两张图的投掷校验规则](utility.md)相同。
+首拍读取 `board.utility.lineups`，到位后从 `me.lineups` 确认能否出手。2.4.4 的 97 条路线均保留。新一轮从 66 份职业录像中提取 33,878 条配对记录，30,655 条通过初筛。[两张图的投掷校验规则](utility.md)相同。
+
+首拍只展示 457 条推荐投法，另外 645 条按站位提供。可通过 [同一战术的不同投法](utility.md#同一战术的不同投法) 查询其他选择。下表统计包括备选在内的所有轨迹。
 
 | 数据 | Inferno | Dust II |
 | --- | ---: | ---: |
-| 烟雾弹 | 21 | 48 |
-| 闪光弹 | 28 | 36 |
-| 燃烧弹 | 28 | 32 |
-| 手雷 | 20 | 24 |
+| 烟雾弹 | 250 | 274 |
+| 闪光弹 | 380 | 522 |
+| 燃烧弹 | 205 | 269 |
+| 手雷 | 267 | 245 |
 
-Inferno 的 97 条轨迹中，62 条取自职业赛录像，7 条燃烧弹轨迹来自 CS2 专服复投，另 28 条由出手位、落点和碰撞网格计算，包括石板闪的地面反弹。表里用 `demo` 或 `model` 标明来源。28 颗预制火都附有[火点与扩散时间](fire-cells.md)。`B_FIRST_FIRE` 是一二箱连烧火，`B_SECOND_FIRE` 是二箱后火。
+Inferno 的 1,102 条轨迹中，1,067 条取自职业赛录像，7 条燃烧弹轨迹来自 CS2 专服复投，另 28 条由出手位、落点和碰撞网格计算，包括石板闪的地面反弹。表里用 `demo` 或 `model` 标明来源。205 颗预制火都附有[火点与扩散时间](fire-cells.md)。`B_FIRST_FIRE` 是一二箱连烧火，`B_SECOND_FIRE` 是二箱后火。
 
 使用相同的本地录像和离线分析依赖时，可以重建候选表。两个地图的提取目录请分开。
 
 ```powershell
 $demos = Get-ChildItem .\demos\inferno\*.dem
 python tools/maps/extract_utility.py --map inferno .cache/inferno-throws $demos.FullName
-python tools/maps/build_inferno_utility.py .cache/inferno-throws .cache/inferno-candidate.json
-python tools/maps/bake_fire.py .cache/inferno-candidate.json .cache/inferno-measured.json --demos .cache/fire-demos --server .cache/server.json
+python tools/maps/expand_utility.py inferno .cache/inferno-throws .cache/fire-demos .cache/inferno-measured.json
 ```
 
 ## 升级前检查

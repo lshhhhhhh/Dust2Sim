@@ -204,7 +204,7 @@ def decide(obs, memory):
 
 ### 标准投掷
 
-第 0 拍的 `board.utility.lineups` 按战术名列出标准投掷。每拍的 `me.lineups` 列出当前站位对应的名字，双方共用。列表只反映位置，不检查你是否存活、持有道具或已经准备好。旧裁判没有这两个字段。
+第 0 拍的 `board.utility.lineups` 按名字列出推荐路线。每拍的 `me.lineups` 列出当前站位对应的推荐名字，双方共用。列表只反映位置，不检查你是否存活、持有道具或已经准备好。旧裁判没有这两个字段。
 
 下面的脚本在买好燃烧弹、抵达可投区域后使用车位火。移动、购买和战术时机由选手决定。
 
@@ -221,12 +221,25 @@ def decide(obs, memory):
     return {"action": ["wait"]}
 ```
 
-Inferno 有 97 条预制路线，包含 21 颗烟、28 颗闪、28 颗火、20 颗手雷。沙二有 140 条预制路线，包含 48 颗烟、36 颗闪、32 颗火、24 颗手雷。先从首拍表里选路线，按 `sources` 找附近的起手点。到位后等名字出现在 `me.lineups`，再发 `[kind, target]`。为了稳定复现，建议站住等到离手。不要直接照抄旧脚本的节点。保留的旧名称也可能换了起点、目标和飞行时间。
+每局第 0 拍给出沙二 512 条或 Inferno 457 条推荐路线。按类型和位置检索，避免整表写入跨局记忆。先从首拍表里选路线，按 `sources` 找附近的起手点。到位后等名字出现在 `me.lineups`，再发 `[kind, target]`。为了稳定复现，建议站住等到离手。
+
+如果这个站位还有其他投法，`me.get("lineup_variants", {})` 会按备选名列出 `[kind, target, travel_ticks]`。发送动作时只取前两项。备选名不在首拍推荐表内。备赛时也可用 `utility_lineups.lineup_options(name)` 查找[同一战术的不同投法](utility.md#同一战术的不同投法)。2.4.4 的旧路线在 2.4.5 中保留原名与参数。
+
+备赛时可以先查需要的目标。下面只打印 Inferno 棺材烟的推荐投法和对应站位。名称是近似报点，试投时还要核对实际封住的枪线。
+
+```python
+from utility_lineups import RECOMMENDED
+
+for name, row in RECOMMENDED.items():
+    if row.kind == "smoke" and "棺材" in row.label.split("→")[-1]:
+        print(name, row.label, sorted(row.sources), row.target, row.travel_ticks)
+```
 
 每条路线只允许一个目标，兼容字段 `targets` 为 `[target]`。动作仍接收节点，不能把路线名作为目标。起手和 6 拍后的离手分别检查当前脚下位置、楼层、出手通道与目标。离手实际匹配的路线决定 `travel_ticks`，不含准备或烟幕展开。离开起手点后，如果新位置也能直接投到同一目标，会按新路径重新计时。两种方式都不合法时，裁判忽略起手请求，已在准备的道具会取消并保留。
 
 | 名称 | 位置 | 代表起点 | 目标 | 离手至生效（拍） |
 |---|---|---:|---:|---:|
+| `FIRE_3440_1182` | 猫道 → A 小箱顶火 | 7026 | 1182 | 10 |
 | `A_CAR_FIRE` | A 大 → 车位火 | 7321 | 9691 | 7 |
 | `A_CROSS_SMOKE` | A 大 → 过点烟 | 2954 | 9031 | 28 |
 | `A_CAR_SMOKE` | A 平台 → 车位烟 | 9663 | 9791 | 21 |
@@ -241,7 +254,7 @@ Inferno 有 97 条预制路线，包含 21 颗烟、28 颗闪、28 颗火、20 �
 | `XBOX_SMOKE` | 匪家 → Xbox 烟 | 6738 | 7113 | 26 |
 | `B_ENTRY_HE` | B 洞 → 洞口雷 | 1145 | 9681 | 8 |
 
-[`utility_lineups`](../cpp/rules/utility_lineups.pyx) 提供 `LINEUPS`、`lineups_from(node)` 和 `find_lineup(kind, source, target)`。规划时可查这些函数，移动中以 `me.lineups` 为准。轨迹采自职业比赛录像，飞行时间按 200 毫秒取整。闪光和手雷使用实测空爆位置，目标节点代表空爆点附近的地面。烟和火落到校验过的导航节点。详见[投掷数据与限制](utility.md)。
+[`utility_lineups`](../cpp/rules/utility_lineups.pyx) 提供 `LINEUPS`、`lineups_from(node)` 和 `find_lineup(kind, source, target)`。规划时可查这些函数，移动中以 `me.lineups` 为准。轨迹采自职业比赛录像，飞行时间按 200 毫秒取整。闪光和手雷使用实测空爆位置，目标节点只用来指定路线。烟火允许使用经验证的箱顶落点。不可步行的落点只对匹配的预制投掷开放。普通直投仍需满足原先的落点规则。详见[投掷数据与限制](utility.md)。
 
 ### 普通投掷
 

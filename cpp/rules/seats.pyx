@@ -7,7 +7,7 @@ from team_buy import BUY_TICKS, teammate_stock
 from league import LeagueGame, throw_status
 from loadout import WEAPONS
 from cs2_map import XY
-from utility_lineups import lineups_from
+from utility_lineups import add_lineups
 
 
 DEFAULT_CAPTAINS = (0, 5)
@@ -22,6 +22,24 @@ RADIO_CALLS = {
 }
 
 
+cdef object _copy_observation(object value):
+    """Isolate the referee's JSON-shaped fields without a text round trip."""
+    cdef dict result
+    cdef object key, item
+    if type(value) is dict:
+        result = {}
+        for key, item in (<dict>value).items():
+            if type(key) is not str:
+                return json.loads(json.dumps(value))
+            result[key] = _copy_observation(item)
+        return result
+    if type(value) is list or type(value) is tuple:
+        return [_copy_observation(item) for item in value]
+    if value is None or type(value) is str or type(value) is int or type(value) is float or type(value) is bool:
+        return value
+    return json.loads(json.dumps(value))
+
+
 class SeatGame(LeagueGame):
     def __init__(self, n, seed, accounts=None, captains=DEFAULT_CAPTAINS, match_info=None):
         if n != 10:
@@ -31,6 +49,7 @@ class SeatGame(LeagueGame):
             raise ValueError("Expected one captain per side: an attacker 0–4 and a defender 5–9")
         self.captains = tuple(captains)
         self.match_info = match_info
+        self._board_json = None
         super().__init__(2, seed, accounts)
         self.inboxes = [[] for _ in self.units]
         self.transmissions = []
@@ -48,11 +67,16 @@ class SeatGame(LeagueGame):
     def observe(self, seat):
         me = self.units[seat]
         captain = self.captains[me["side"]]
-        own = dict(me, node=me["pos"], pos=list(self.coordinate(me)[:2]), cues=[], smoke_cues=self.smoke_cues(me),
+        feet = self.coordinate(me)
+        own = dict(me, node=me["pos"], pos=list(feet[:2]), cues=[], smoke_cues=self.smoke_cues(me),
                    has_c4=self.winner is None and seat==self.c4_carrier,zones=self.visible_zones(me),
                    role="captain" if seat == captain else "member")
         own.update(move_blocked=seat in self.blocked,use_site=self.site_for_unit(me),lateral=lateral.status(self.rails[seat],self.relative_moves.get(seat)))
-        own.update(throw_status(me), lineups=[] if self.airborne_thrower(me) else list(lineups_from(me["pos"], self.coordinate(me))))
+        own.update(throw_status(me))
+        if self.airborne_thrower(me):
+            own["lineups"] = []
+        else:
+            add_lineups(own, me["pos"], feet)
         own.update(self.damage_feedback(me))
         teammates = [dict(id=ally["id"], node=ally["pos"], pos=list(self.coordinate(ally)[:2]),
                           yaw=ally["yaw"], hp=ally["hp"])
@@ -103,11 +127,21 @@ class SeatGame(LeagueGame):
                                 team=me["side"] ^ self.match_info["attack_team"])
         return obs
 
-    def encode(self, seat):
-        observation = self.observe(seat)
+    def local_observation(self, seat):
+        """Private observation for the trusted, in-process runner."""
         if self.turn == 0:
-            observation["board"] = self.header()
-        return json.dumps(observation, ensure_ascii=False, separators=(",",":"))+"\n"
+            return json.loads(self.encode(seat))
+        return _copy_observation(self.observe(seat))
+
+    def encode(self, seat):
+        packet = json.dumps(self.observe(seat), ensure_ascii=False, separators=(",",":"))
+        if self.turn == 0:
+            # Only the public header is shared. Cache its immutable JSON for
+            # this round, never a seat's observation or a previous score.
+            if self._board_json is None:
+                self._board_json = json.dumps(self.header(), ensure_ascii=False, separators=(",",":"))
+            return packet[:-1] + ',"board":' + self._board_json + '}\n'
+        return packet + "\n"
 
     def decode(self, seat, line):
         value = json.loads(line)

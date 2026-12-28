@@ -8,7 +8,7 @@ from league import smoke_field, smoke_radius
 from map_dust2 import SMOKE_RADIUS, XYZ, smoke_landing
 from native.smoke_cues import verify_smoke_timing
 from seats import SeatGame
-from utility_lineups import LINEUPS
+from utility_lineups import LINEUPS, RECOMMENDED
 
 
 def verify_table():
@@ -70,7 +70,7 @@ class SmokeVolumeTests(unittest.TestCase):
     def test_volumes_stay_out_of_seat_messages(self):
         game=SeatGame(10,24)
         obs=json.loads(game.encode(0))
-        self.assertEqual(set(obs["board"]["utility"]["lineups"]),set(LINEUPS))
+        self.assertEqual(set(obs["board"]["utility"]["lineups"]),set(RECOMMENDED))
         game.step({})
         game.smoke[4854]=game.turn+90
         message=game.encode(0)

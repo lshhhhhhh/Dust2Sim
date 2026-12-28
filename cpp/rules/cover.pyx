@@ -9,10 +9,39 @@ from typing import NamedTuple
 
 from cs2_map import PACK, SCALE, SMOKE_RADIUS, ASSETS, MAP_NAME, XYZ, world
 
-try:
-    from _awpy import VisibilityChecker
-except ModuleNotFoundError:
+def _visibility_checker():
+    # Standalone match kits already ship the native module. In a normal
+    # installation the same extension sits inside awpy. Importing the whole
+    # package would also start the DEM analytics stack in all ten workers.
+    import sys
+    if "awpy._awpy" in sys.modules:
+        from awpy._awpy import VisibilityChecker
+        return VisibilityChecker
+    try:
+        from _awpy import VisibilityChecker
+        return VisibilityChecker
+    except ModuleNotFoundError:
+        pass
+    from importlib.machinery import ExtensionFileLoader, PathFinder
+    from importlib.util import find_spec, module_from_spec
+    package = find_spec("awpy")
+    if package is not None and package.submodule_search_locations:
+        # Only look inside the installed package. The standalone name keeps
+        # a later regular import of awpy and awpy._awpy intact.
+        spec = PathFinder.find_spec("_awpy", package.submodule_search_locations)
+        if spec is not None and isinstance(spec.loader, ExtensionFileLoader):
+            try:
+                native = module_from_spec(spec)
+                spec.loader.exec_module(native)
+                return native.VisibilityChecker
+            except ImportError:
+                # A platform may require its package to locate shared libraries.
+                pass
     from awpy._awpy import VisibilityChecker
+    return VisibilityChecker
+
+
+VisibilityChecker = _visibility_checker()
 
 
 EYE = 60 / SCALE
