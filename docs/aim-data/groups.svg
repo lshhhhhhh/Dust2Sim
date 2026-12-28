@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 484" width="1000" height="484" role="img" aria-labelledby="title desc">
+<title id="title">同一批子弹，手臂挡住了多少胸腹命中？</title>
+<desc id="desc">横轴为全部开火中命中指定部位的占比。优先判定躯干后，手臂占比从 16.94% 降到 5.00%，胸腹从 15.02% 回到 27.35%，头部命中仍然偏低。</desc>
+<rect width="1000" height="484" rx="16" fill="#0c1728"/>
+<g font-family="Inter,Segoe UI,Microsoft YaHei,Noto Sans CJK SC,sans-serif" fill="#f2f7ff" font-size="18" font-weight="500">
+<text x="36" y="46" font-size="25" font-weight="700">手臂挡住了多少胸腹命中？</text>
+<text x="963" y="46" text-anchor="end" fill="#acbbce">职业录像复核 · 14,096 发</text>
+<rect x="40" y="72" width="21" height="12" rx="2" fill="#b4ccff"/>
+<text x="70" y="85">职业录像</text>
+<rect x="215" y="72" width="21" height="12" rx="2" fill="#ffab78"/>
+<text x="245" y="85">取最近交点</text>
+<rect x="403" y="72" width="21" height="12" rx="2" fill="#50debf"/>
+<text x="433" y="85">调整部位顺序</text>
+<path d="M151 112V437" stroke="#32435b" stroke-dasharray="0"/><text x="151" y="466" text-anchor="middle" font-size="16" fill="#becbdf">0%</text>
+<path d="M401 112V437" stroke="#32435b" stroke-dasharray="4 5"/><text x="401" y="466" text-anchor="middle" font-size="16" fill="#becbdf">10%</text>
+<path d="M651 112V437" stroke="#32435b" stroke-dasharray="4 5"/><text x="651" y="466" text-anchor="middle" font-size="16" fill="#becbdf">20%</text>
+<path d="M901 112V437" stroke="#32435b" stroke-dasharray="4 5"/><text x="901" y="466" text-anchor="middle" font-size="16" fill="#becbdf">30%</text>
+<text x="41" y="168" font-size="21" font-weight="650">手臂</text>
+<rect x="151" y="121" width="117.05" height="18" rx="3" fill="#b4ccff"/><text x="279.05" y="136" font-weight="650" fill="#b4ccff">4.68%</text>
+<rect x="151" y="150" width="423.51" height="18" rx="3" fill="#ffab78"/><text x="585.51" y="165" font-weight="650" fill="#ffab78">16.94%</text>
+<rect x="151" y="179" width="124.96" height="18" rx="3" fill="#50debf"/><text x="286.96" y="194" font-weight="650" fill="#50debf">5.00%</text>
+<text x="41" y="280" font-size="21" font-weight="650">胸腹</text>
+<rect x="151" y="233" width="704.63" height="18" rx="3" fill="#b4ccff"/><text x="866.63" y="248" font-weight="650" fill="#b4ccff">28.19%</text>
+<rect x="151" y="262" width="375.47" height="18" rx="3" fill="#ffab78"/><text x="537.47" y="277" font-weight="650" fill="#ffab78">15.02%</text>
+<rect x="151" y="291" width="683.71" height="18" rx="3" fill="#50debf"/><text x="845.71" y="306" font-weight="650" fill="#50debf">27.35%</text>
+<text x="41" y="392" font-size="21" font-weight="650">头部</text>
+<rect x="151" y="345" width="289.98" height="18" rx="3" fill="#b4ccff"/><text x="451.98" y="360" font-weight="650" fill="#b4ccff">11.60%</text>
+<rect x="151" y="374" width="201.20" height="18" rx="3" fill="#ffab78"/><text x="363.20" y="389" font-weight="650" fill="#ffab78">8.05%</text>
+<rect x="151" y="403" width="212.04" height="18" rx="3" fill="#50debf"/><text x="374.04" y="418" font-weight="650" fill="#50debf">8.48%</text>
+</g></svg>

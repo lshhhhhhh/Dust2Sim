@@ -1,0 +1,13 @@
+map,position,weapon,model,trials,first_hits,first_head_hits,all_shots,all_hits,all_head_hits
+dust2,lower,Glock-18,local_probability,2000,523,360,12570,3845,1892
+dust2,lower,Glock-18,three_cylinders,2000,1077,1020,5605,2243,1995
+dust2,lower,Glock-18,capsules_adjusted,2000,865,680,11304,3124,1883
+inferno,coffins,AK-47,local_probability,2000,815,455,9026,4199,1667
+inferno,coffins,AK-47,three_cylinders,2000,1070,938,5299,2451,1995
+inferno,coffins_high,AK-47,three_cylinders,2000,821,821,6394,1999,1999
+inferno,coffins_high,AK-47,local_probability,2000,558,558,6528,2000,2000
+inferno,pit,AK-47,local_probability,2000,786,453,8814,4124,1684
+inferno,pit,AK-47,three_cylinders,2000,877,789,6492,2344,1997
+inferno,coffins,AK-47,capsules_adjusted,2000,1031,637,8723,3644,1832
+inferno,coffins_high,AK-47,capsules_adjusted,2000,746,613,10284,2454,1986
+inferno,pit,AK-47,capsules_adjusted,2000,772,538,11506,3273,1904
