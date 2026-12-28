@@ -3,6 +3,7 @@ cimport mechanics as mech
 import math
 import heapq
 import cover
+import aim_ray
 import c4_blast
 import weapon_loot
 from sound_spray import SoundSpray
@@ -158,6 +159,39 @@ def _ray(start, end):
     if not length:
         return None
     return tuple((b-a)/length for a,b in zip(start,end))
+
+
+@lru_cache(maxsize=16384)
+def high_cover_target(start, feet):
+    """Refine a *static* head-only contact. Do not acquire new contacts.
+
+    None means outside the fitted population. Otherwise return one legal
+    upper-body aim point, or the head when every upper-body ray is blocked.
+    Test against the near surface of the same cylinders as bullet_path.
+    Smoke and intervening players are live and never enter this cache.
+    """
+    points = cover.damage_points(start, feet, ())
+    if len(points) != 1 or 1 not in points:
+        return None
+    source = cover.eye(start)
+    dx, dy = feet[0]-start[0], feet[1]-start[1]
+    width = math.hypot(dx, dy) or 1.
+    # Same 9 x 5 grid as the DEM fit. Prefer a central chest hit to a
+    # shoulder. A ray entering the head first is not a body alternative.
+    for side in (0, -3, 3, -6, 6, -9, 9, -12, 12):
+        offset = side/(width*SCALE)
+        x, y = feet[0]+dy*offset, feet[1]-dx*offset
+        for height in (51, 53, 49, 55, 47):
+            axis = _ray(source, (x,y,feet[2]+height/SCALE))
+            if axis is None:
+                continue
+            entry = bullet_entry(source,axis,feet)
+            if entry is None or entry[1] not in (2,4,5):
+                continue
+            point = tuple(a+d*(entry[0]+1e-6) for a,d in zip(source,axis))
+            if cover.clear(source, point):
+                return entry[1], point
+    return 1, points[1]
 
 
 def smoke_shot_point(spray, start, gun, side, ms, cycle, recovery):
@@ -1459,7 +1493,10 @@ class LeagueGame(GroundGame, Game):
                 return
         axis = None
         stopped_at = None
-        if sound_node is None:
+        visual_ray = sound_node is None and self.uses_visual_ray(u,v,steadiness)
+        if visual_ray:
+            point = aim_ray.fire(self,u,v)
+        elif sound_node is None:
             point = self.player_points(u,v)[0]
             # Roll the fit and then the location, in the same order as in
             # open duels. An occluded body roll can still hit a player in front.
@@ -1486,9 +1523,14 @@ class LeagueGame(GroundGame, Game):
                 index = self.recovery_state(u)[0] if hasattr(self,"recovery_state") else None
                 axis,point = smoke_shot_point(self.sound_sprays[key],start,gun,side,
                     max(self.turn*TICK_MS,self.shot_clock),weapon.cycle_ms[side],index)
-        line = self.bullet_path(u,point,stopped_at=stopped_at)[:weapon.max_bodies]
+        if visual_ray:
+            line = aim_ray.path(self,u,point)[:weapon.max_bodies]
+        else:
+            line = self.bullet_path(u,point,stopped_at=stopped_at)[:weapon.max_bodies]
         first = line[0][0] if line else None
-        if sound_node is None:
+        if visual_ray:
+            hit = bool(line)
+        elif sound_node is None:
             hit = hit and bool(line)
         elif first and axis is None:
             # A cleared tap may be empty with another pawn farther down the
@@ -1532,9 +1574,15 @@ class LeagueGame(GroundGame, Game):
             self.penetrations.append(dict(shooter=uid,aimed_at=v["id"],gun=gun,hits=impacts))
         return True
 
+    def uses_visual_ray(self,u,v,steadiness):
+        # The calibrated match wrapper opts in for both Standard and Pro.
+        return False
+
     def hit_chance(self, u, v, *, steadiness=None):
         if not self.sees_player(u,v):
             return 0.
+        if self.uses_visual_ray(u,v,steadiness):
+            return aim_ray.estimate(self,u,v)
         return self.body_chance(u,v,steadiness)
 
     def body_chance(self,u,v,steadiness,*,ignore_smoke=False):

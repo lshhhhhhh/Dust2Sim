@@ -83,15 +83,16 @@ class ErrorTests(unittest.TestCase):
             g.observe(0)
             g.hit_chance(u,v)
         self.assertFalse(g.tracker.random)
-        with patch.object(g.rng,"random",return_value=.999999):
+        self.assertFalse(g._aim_stream)
+        with patch("aim_ray.path", return_value=[]):
             for _ in range(5):
                 g.step({0:dict(action=["shoot",5])})
-        self.assertEqual(g.tracker.last[0][1],5)
-        self.assertTrue(g.tracker.last[0][-1])
-        before=g.tracker.last.copy()
-        seed=g.tracker.random[0].getstate()
+        self.assertEqual(g._aim_last[0][0],5)
+        self.assertEqual(g._aim_last[0][2],g.last_fire[0,"pistol"])
+        before=g._aim_last.copy()
+        seed=g._aim_stream[0].getstate()
         g.observe(0)
         g.hit_chance(u,v)
-        self.assertEqual(before,g.tracker.last)
-        self.assertEqual(seed,g.tracker.random[0].getstate())
+        self.assertEqual(before,g._aim_last)
+        self.assertEqual(seed,g._aim_stream[0].getstate())
         self.assertEqual(TIMING["model"],"interaction")

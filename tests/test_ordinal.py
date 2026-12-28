@@ -81,7 +81,7 @@ class OrdinalTests(unittest.TestCase):
 
     def test_read_only_observation_and_no_ammo(self):
         game,u,v=encounter()
-        with patch.object(game.rng,"random",return_value=.999999):
+        with patch("aim_ray.path", return_value=[]):
             seen=0
             for _ in range(10):
                 frame=game.step({0:dict(action=["shoot",5])})
@@ -128,10 +128,9 @@ class OrdinalTests(unittest.TestCase):
 
     def test_preaim_still_matters(self):
         game,u,v=encounter()
-        with patch.object(game,"shot_angles",return_value=("held_tracked",.1,.1)):
-            p=game.hit_chance(u,v)
-        with patch.object(game,"shot_angles",return_value=("unheld_new",12.,25.)):
-            q=game.hit_chance(u,v)
+        p=game.hit_chance(u,v)
+        u["yaw"]+=12.
+        q=game.hit_chance(u,v)
         self.assertGreater(p,q)
 
 

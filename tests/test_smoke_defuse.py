@@ -98,11 +98,11 @@ class SmokeDefuseTests(unittest.TestCase):
         place(g,6,1828)
         g.units[6]["hp"] = v["hp"] = 1
         u["ammo"]["rifle"] = 1
-        chest = g.visual_profile(u,v)[0][2]
-        with patch.object(g.rng,"random",return_value=0.), \
-             patch.object(g.rng,"choices",return_value=[2]) as choose:
+        # At 55 units above the feet, this ray intersects the front head and rear chest.
+        chest = (*g.coordinate(v)[:2], g.coordinate(v)[2]+55/SCALE)
+        with patch("aim_ray.fire",return_value=chest) as choose:
             f = g.step({0:dict(action=["shoot",5])})
-        self.assertEqual(choose.call_count,1)
+        choose.assert_called_once_with(g,u,v)
         self.assertEqual(f["shot_points"],[chest])
         self.assertEqual([(p["target"],p["hitgroup"]) for p in f["penetrations"][0]["hits"]],
                          [(6,1),(5,2)])

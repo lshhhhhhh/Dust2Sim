@@ -1,6 +1,7 @@
 """Projection, sightlines, time-dependent smoke and the recorded decision clock."""
 import math
 import unittest
+from unittest.mock import patch
 
 import cover
 from game import SMOKE_TICKS
@@ -31,7 +32,8 @@ class VisionTests(unittest.TestCase):
     def contacts(self):
         return [p for p in self.g.observe(0)["contacts"] if p["id"] == 5]
 
-    def test_uphill_aim_records_the_first_hit_on_the_actual_ray(self):
+    @patch.object(SeatGame, "uses_visual_ray", return_value=False)
+    def test_impaired_fit_uphill_aim_records_the_first_hit_on_the_actual_ray(self, _fallback):
         from unittest.mock import patch
         self.place(2,14)
         g,u,v = self.g,self.u,self.v
@@ -68,20 +70,23 @@ class VisionTests(unittest.TestCase):
             self.assertEqual(len(cover.uphill_points(start,feet,())),count)
             self.assertFalse(cover.uphill_points(start,feet,(Plume(),)))
 
-    def test_uphill_head_only_does_not_convert_occluded_body_rolls(self):
+    @patch.object(SeatGame, "uses_visual_ray", return_value=False)
+    def test_impaired_fit_uphill_upper_body_uses_actual_first_contact(self, _fallback):
         from unittest.mock import patch
         self.place(19,13)
         g,u,v = self.g,self.u,self.v
         g.prepare_actions({},[])
         g.shot_clock = g.turn*200
         points,weights,share = g.visual_profile(u,v)
-        self.assertEqual(set(points),{1})
-        self.assertAlmostEqual(share,weights[1]/sum(weights.values()))
+        self.assertEqual(set(cover.damage_points(tuple(XYZ[19]),tuple(XYZ[13]),())),{1})
+        self.assertEqual(set(points),{1,2})
+        self.assertEqual(share,1.)
         damage = {}
-        with patch.object(g.rng,"random",side_effect=[0.,share+.001]):
+        with patch.object(g.rng,"random",side_effect=[0.,.999]):
             self.assertTrue(g.fire_bullet(u,v,damage))
-        self.assertEqual(g.shot_hitgroups,[None])
-        self.assertFalse(damage)
+        self.assertEqual(g.shot_hitgroups,[2])
+        self.assertEqual(g.bullet_path(u,g.shot_points[-1])[0],(v,2))
+        self.assertGreater(damage[5],0)
 
     def test_visible_impact_points_and_weapon_profile(self):
         g,u,v = self.g,self.u,self.v
@@ -102,7 +107,8 @@ class VisionTests(unittest.TestCase):
         self.assertAlmostEqual(weights[1]/sum(weights.values()),
                                open_weights[1]/sum(open_weights.values()))
 
-    def test_only_visible_arm_takes_damage(self):
+    @patch.object(SeatGame, "uses_visual_ray", return_value=False)
+    def test_impaired_fit_only_visible_arm_takes_damage(self, _fallback):
         from unittest.mock import patch
         g,u,v = self.g,self.u,self.v
         self.place(1053,5183)
@@ -119,7 +125,61 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(g.shot_points,[points[4]])
         self.assertGreater(damage[5],0)
 
-    def test_dust2_head_only_cover_stops_body_hits(self):
+    @patch.object(SeatGame, "uses_visual_ray", return_value=False)
+    def test_impaired_fit_lower_stairs_at_continuous_match_coordinates(self, _fallback):
+        from unittest.mock import patch
+        # CT stands part way along an edge, not at the nav centre.
+        self.place(1076,786)
+        g,u,v = self.g,self.u,self.v
+        g.coords[v["id"]] = (306.94865375690705,473.58440657747934,-8.860798197983348)
+        u["yaw"] = g.point_heading(u,g.coordinate(v))
+        v.update(armor=100,helmet=False)
+        g.prepare_actions({},[])
+        g.shot_clock = g.turn*200
+        samples = [(g.coordinate(q),q["yaw"],True,False) for q in g.units]
+        for t in range(g.shot_clock-600,g.shot_clock+1,25):
+            g.view_samples.append((t,samples,()))
+        self.assertEqual(g.player_points(u,v),(cover.eye(g.coordinate(v)),))
+        self.assertIsNone(g.high_cover(v,u))
+        points,weights,share = g.visual_profile(u,v)
+        self.assertEqual(set(points),{1,2})
+        self.assertEqual(share,1.)
+        self.assertAlmostEqual(weights[1],.6592710676)
+        self.assertAlmostEqual(g.hit_chance(u,v),.2542550696)
+        obs = next(c for c in self.contacts() if c["id"] == v["id"])
+        self.assertEqual((obs["exposure"],obs["hit_pct"]),(25,25))
+        self.assertEqual(g.bullet_path(u,points[2])[0],(v,2))
+        with patch.object(g.rng,"random",side_effect=[0.,.99]):
+            damage = {}
+            g.fire_bullet(u,v,damage)
+            self.assertEqual(damage,{v["id"]:11})
+            self.assertEqual(g.shot_hitgroups,[2])
+
+    def test_high_cover_does_not_cache_players_or_smoke(self):
+        from unittest.mock import patch
+        self.place(1076,786)
+        g,u,v = self.g,self.u,self.v
+        point = g.high_cover(u,v)[1]
+        start = cover.eye(g.coordinate(u))
+        self.assertIs(g.bullet_path(u,point)[0][0],v)
+        other = g.units[1]
+        old = g.coordinate(other)
+        g.coords[1] = tuple((x+y)/2 for x,y in zip(g.coordinate(u),g.coordinate(v)))
+        self.assertIs(g.bullet_path(u,point)[0][0],other)
+        g.coords[1] = old
+        self.assertIs(g.bullet_path(u,point)[0][0],v)
+        class Plume:
+            def blocks(self,origin,end):
+                return origin == start and end == point
+        g.smoke = {786:g.turn+80}
+        with patch.object(g,"optical_smoke",return_value=(Plume(),)):
+            self.assertIsNone(g.high_cover(u,v))
+            self.assertEqual(set(g.visual_profile(u,v)[0]),{1})
+        g.smoke.clear()
+        self.assertEqual(g.high_cover(u,v)[1],point)
+
+    @patch.object(SeatGame, "uses_visual_ray", return_value=False)
+    def test_impaired_fit_dust2_head_only_cover_stops_body_hits(self, _fallback):
         from unittest.mock import patch
         # A real, smoke-free Dust II sightline. Reverse direction sees all four samples.
         self.place(2064,8979)
@@ -133,21 +193,27 @@ class VisionTests(unittest.TestCase):
             with self.subTest(gun=gun):
                 u["gun"] = gun
                 u["ammo"][gun] = 2
-                profile = g.shot_locations(u,v)
-                p = g._body_chance(u,v,None)*profile[1]/sum(profile.values())
+                points,profile,share = g.visual_profile(u,v)
+                self.assertEqual(set(points),{1})
+                if gun == "awp":
+                    self.assertAlmostEqual(share,profile[1]/sum(profile.values()))
+                else:
+                    self.assertEqual((share,profile),(1.,{1:1.}))
+                p = g._body_chance(u,v,None)*share
                 self.assertGreater(p,0.)
                 self.assertAlmostEqual(g.hit_chance(u,v),p)
                 c = self.contacts()[0]
                 self.assertEqual((c["exposure"],c["hit_pct"]),(25,round(100*p)))
                 damage = {}
-                # Force the same successful aim roll, first at chest height, then at head height.
-                with patch.object(g.rng,"random",return_value=0.), \
-                     patch.object(g.rng,"choices",side_effect=[[2],[1]]):
+                # Only the AWP retains the separate location roll into solid cover.
+                with patch.object(g.rng,"random",side_effect=[0.,.999] if gun=="awp" else [min(1.,p+.001)]):
                     self.assertTrue(g.fire_bullet(u,v,damage))
                     self.assertFalse(damage)
                     self.assertIsNone(g.shot_hitgroups[-1])
-                    self.assertFalse(cover.clear(cover.eye(g.coordinate(u)),g.shot_points[-1]))
-                    g.shot_clock += 2000
+                    if gun=="awp":
+                        self.assertFalse(cover.clear(cover.eye(g.coordinate(u)),g.shot_points[-1]))
+                g.shot_clock += 2000
+                with patch.object(g.rng,"random",return_value=0.):
                     self.assertTrue(g.fire_bullet(u,v,damage))
                     self.assertGreater(damage[5],0)
                     self.assertEqual(g.shot_hitgroups[-1],1)

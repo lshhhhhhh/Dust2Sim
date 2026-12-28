@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,6 +35,69 @@ if __name__ == "__main__" and "--child" in sys.argv:
     from native.utility_tape import utility_track
 
     class Contract(unittest.TestCase):
+        def test_live_high_cover_rays_and_preview(self):
+            import aim_ray
+            import cover
+            from league import bearing
+            for a,b in ((1856,4947),(4180,4947),(6795,4334),(4053,4335),
+                        (1624,4020),(1468,4020)):
+                for i,j in ((1,7),(7,1)):
+                    with self.subTest(origin=a,target=b,actor=i):
+                        g=SeatGame(10,47)
+                        for _ in range(BUY_TICKS):
+                            g.step({})
+                        g.prepare_actions({},[])
+                        u,v=g.units[i],g.units[j]
+                        for body in g.units:
+                            if body is not u and body is not v:
+                                body["hp"]=0
+                        u.update(pos=a,yaw=bearing(a,b),gun="rifle")
+                        v.update(pos=b,yaw=bearing(b,a))
+                        self.assertEqual(g.player_points(u,v),(cover.eye(XYZ[b]),))
+                        hits=0
+                        for n in range(400):
+                            g.shot_clock=20000+10000*n
+                            g.turn=g.shot_clock//200
+                            u["ammo"]["rifle"]=1
+                            if n==0:
+                                c=next(p for p in g.observe(i)["contacts"] if p["id"]==j)
+                                self.assertEqual(c["exposure"],25)
+                                self.assertEqual(c["hit_pct"],round(100*g.hit_chance(u,v)))
+                            damage={}
+                            self.assertTrue(g.fire_bullet(u,v,damage))
+                            line=aim_ray.path(g,u,g.shot_points[-1])
+                            self.assertEqual(bool(line),bool(damage))
+                            if line:
+                                self.assertEqual(line[0],(v,g.shot_hitgroups[-1]))
+                                hits+=1
+                        self.assertGreater(hits,0)
+                        self.assertAlmostEqual(hits/400,c["hit_pct"]/100,delta=.12)
+
+        @patch.object(SeatGame, "uses_visual_ray", return_value=False)
+        def test_impaired_fit_high_cover_independent_of_site_and_side(self, _fallback):
+            from league import bearing
+            import cover
+            g = SeatGame(10,47)
+            for _ in range(BUY_TICKS):
+                g.step({})
+            # Coffins, pit and small pit, from both open-chest and deeper angles.
+            for a,b,upper in ((1856,4947,True),(4180,4947,False),
+                              (6795,4334,True),(4053,4335,False),
+                              (1624,4020,True),(1468,4020,False)):
+                for i,j in ((1,7),(7,1)):
+                    with self.subTest(origin=a,target=b,actor=i):
+                        u,v = g.units[i],g.units[j]
+                        u.update(pos=a,yaw=bearing(a,b),gun="rifle")
+                        v.update(pos=b)
+                        self.assertEqual(g.player_points(u,v),(cover.eye(XYZ[b]),))
+                        points,weights,share = g.visual_profile(u,v)
+                        self.assertEqual(set(points),set(weights))
+                        self.assertEqual(len(points),2 if upper else 1)
+                        self.assertEqual(share,1.)
+                        self.assertAlmostEqual(g.hit_chance(u,v),g._body_chance(u,v,None))
+                        for k,p in points.items():
+                            self.assertEqual(g.bullet_path(u,p)[0],(v,k))
+
         def test_pit_fire_heard_from_balcony_while_facing_away(self):
             # Bronze R07, shooter at pit and listener at the balcony takeoff.
             from league import bearing
@@ -48,7 +112,7 @@ if __name__ == "__main__" and "--child" in sys.argv:
             self.assertFalse(g.observe(1)["gunshots"])
             self.assertTrue(g.sees_player(ct, t))
             self.assertFalse(g.sees_player(t, ct))
-            with patch.object(g.rng, "random", return_value=1.):
+            with patch("aim_ray.path", return_value=[]):
                 for _ in range(5):
                     frame = g.step({8: dict(action=["shoot", 1])})
                     if frame["shots"]:
@@ -229,7 +293,8 @@ if __name__ == "__main__" and "--child" in sys.argv:
                     self.assertFalse(cover.exposed(a,b,[smoke]),(guard,t))
                     self.assertFalse(cover.exposed(b,a,[smoke]),(guard,t))
 
-        def test_coffin_lip_only_accepts_head_hits(self):
+        @patch.object(SeatGame, "uses_visual_ray", return_value=False)
+        def test_impaired_fit_coffin_lip_upper_chest_at_continuous_position(self, _fallback):
             # R917 at 18.6 s. Hold the attacker fixed and use the native
             # TracePlayer support at the front of the low coffin.
             from unittest.mock import patch
@@ -249,7 +314,6 @@ if __name__ == "__main__" and "--child" in sys.argv:
             head = cover.eye(game.coords[9])
             self.assertEqual(game.player_points(u,v),(head,))
             self.assertEqual(len(game.player_points(v,u)),3)
-            self.assertEqual(set(game.visual_profile(u,v)[0]),{1})
             for gun in ("pistol","deagle","rifle","awp","smg"):
                 with self.subTest(gun=gun):
                     u["gun"] = gun
@@ -258,15 +322,23 @@ if __name__ == "__main__" and "--child" in sys.argv:
                     base = game._body_chance(u,v,None)
                     chance = game.hit_chance(u,v)
                     self.assertGreater(chance,0.)
-                    self.assertAlmostEqual(chance,base*w[1]/sum(w.values()))
+                    pts, weights, share = game.visual_profile(u,v)
+                    self.assertEqual(set(pts), {1} if gun=="awp" else {1,2})
+                    self.assertEqual(share, w[1]/sum(w.values()) if gun=="awp" else 1.)
+                    self.assertAlmostEqual(chance,base*share)
                     c = next(c for c in game.observe(0)["contacts"] if c["id"]==9)
                     self.assertEqual((c["exposure"],c["hit_pct"]),(25,round(100*chance)))
-                    # A roll that used to qualify for a body hit must miss.
+                    # Only the non-AWP fit uses the exposed upper chest.
                     damage = {}
-                    with patch.object(game.rng,"random",side_effect=[0.,.6]):
+                    with patch.object(game.rng,"random",side_effect=[0.,.99]):
                         self.assertTrue(game.fire_bullet(u,v,damage))
-                    self.assertFalse(damage)
-                    self.assertIsNone(game.shot_hitgroups[-1])
+                    if gun=="awp":
+                        self.assertFalse(damage)
+                        self.assertIsNone(game.shot_hitgroups[-1])
+                    else:
+                        self.assertGreater(damage[9],0)
+                        self.assertEqual(game.shot_hitgroups[-1],2)
+                        self.assertEqual(game.shot_points[-1],pts[2])
                     game.shot_clock += 2000
                     with patch.object(game.rng,"random",return_value=0.):
                         self.assertTrue(game.fire_bullet(u,v,damage))
@@ -274,8 +346,9 @@ if __name__ == "__main__" and "--child" in sys.argv:
                     self.assertEqual(game.shot_hitgroups[-1],1)
                     self.assertEqual(game.shot_points[-1],head)
                     game.shot_clock += 2000
-            # A teammate crossing ten percent of the way down the same ray
-            # still intercepts a chest shot before it meets the coffin.
+            # The SMG round hits the teammate first, then penetrates to the
+            # exposed upper chest instead of ending at the coffin lid.
+            u["gun"] = gun = "smg"
             start,end = game.coords[0],game.coords[9]
             game.coords[1] = tuple(a+.1*(b-a) for a,b in zip(start[:2],end[:2])) + (start[2],)
             u["ammo"][gun] = 1
@@ -283,7 +356,9 @@ if __name__ == "__main__" and "--child" in sys.argv:
             with patch.object(game.rng,"random",return_value=0.), \
                  patch.object(game.rng,"choices",return_value=[2]):
                 self.assertTrue(game.fire_bullet(u,v,damage))
-            self.assertEqual(set(damage),{1})
+            self.assertEqual(set(damage),{1,9})
+            self.assertEqual([h["target"] for h in game.penetrations[-1]["hits"]],[1,9])
+            self.assertGreater(damage[9],0)
             self.assertGreater(damage[1],0)
             game.coords[9] = tuple(XYZ[B_TOPS["coffins_top"]])
             self.assertEqual(len(game.visual_profile(u,v)[0]),7)

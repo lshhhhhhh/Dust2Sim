@@ -52,7 +52,10 @@ class PublicInformation(unittest.TestCase):
         targets = [c for c in json.loads(g.encode(5))["contacts"] if c["id"] == 0]
         self.assertTrue(targets)
         self.assertNotIn("hp", targets[0])
-        with patch.object(g, "shot_locations", return_value={1: 1}):
+        from cs2_map import SCALE
+        target = g.coordinate(g.units[0])
+        head = (*target[:2], target[2]+64/SCALE)
+        with patch("aim_ray.fire", return_value=head):
             for _ in range(24):
                 frame = g.step({5: {"action": ["shoot", 0]}})
                 if not g.units[0]["hp"]:

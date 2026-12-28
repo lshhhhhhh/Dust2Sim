@@ -24,7 +24,7 @@ def retarget(node,first_gone=False):
     item=game.model_name(u)
     times=[]
     base=game.turn*league.TICK_MS
-    with patch.object(game.rng,"random",return_value=.999999):
+    with patch("aim_ray.path", return_value=[]):
         for _ in range(5):
             now=game.turn*league.TICK_MS
             frame=game.step({0:dict(action=["shoot",5])})

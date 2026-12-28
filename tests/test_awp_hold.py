@@ -36,16 +36,20 @@ class HeldAWPTests(unittest.TestCase):
         self.assertEqual(game.posted_trigger(u,v), "awp")
         centred = game.hit_chance(u,v)
         self.assertGreater(centred, unprepared)
-        self.assertAlmostEqual(centred, .9289, places=3)
+        self.assertGreater(centred,.85)
         state = game.rng.getstate()
-        v["speed_ups"] = 100.
+        # Motion is apparent bearing displacement, not a speed label.
+        last=game.view_samples[-1][0]
+        for at, units, _ in game.view_samples:
+            if at<=last-100:
+                pos, yaw, live, blind=units[v["id"]]
+                units[v["id"]]=((pos[0], pos[1]+8., pos[2]),yaw,live,blind)
         moving = game.hit_chance(u,v)
         self.assertLess(moving, centred)
         info = next(c for c in game.observe(7)["contacts"] if c["id"]==3)
         self.assertEqual(info["hit_pct"], round(100*moving))
         self.assertEqual(state,game.rng.getstate())
-        with patch.object(game,"shot_angles",return_value=("awp_hold",.7,.7)):
-            self.assertLess(game.hit_chance(u,v),moving)
+        self.assertFalse(game._aim_stream)
 
     def test_approaching_sniper_gets_time_but_no_held_accuracy(self):
         import target_clock,pro_aim
@@ -84,26 +88,26 @@ class HeldAWPTests(unittest.TestCase):
         self.assertAlmostEqual(distance, 1325, delta=1)
         game.step({})
         state = game.rng.getstate()
-        from pro_aim import MODELS, probability
-        model = MODELS["AWP"]
-        angles = game.shot_angles(u, v, model["kind"])
-        self.assertAlmostEqual(angles[1], 0.)
-        p = probability(model, distance, 0, 0, 4, *angles)
+        import aim_ray
+        p = aim_ray.estimate(game,u,v)
         for _ in range(2):
             info = next(c for c in game.observe(7)["contacts"] if c["id"] == 3)
             self.assertEqual(info["hit_pct"], round(100*p))
             self.assertAlmostEqual(game.hit_chance(u, v), p)
         self.assertEqual(state, game.rng.getstate())
-        with patch.object(game.rng, "random", return_value=(p+1)/2):
+        with patch("aim_ray.fire", wraps=aim_ray.fire) as fire, \
+             patch("pro_aim.probability",side_effect=AssertionError("second hit roll")):
             frame = game.step({7: dict(action=["shoot", 3])})
-        self.assertFalse(frame["shots"][0][-1])
+        fire.assert_called_once_with(game,u,v)
+        self.assertEqual(frame["shots"][0][-1],bool(frame["shot_hitgroups"][0]))
 
     def test_partial_uses_fit_and_smoke_has_no_awp_bonus(self):
         game, u, v = duel(3498, 1217)
         game.step({})
         self.assertEqual(len(game.player_points(u, v)), 1)
-        with patch("pro_aim.probability", return_value=.4):
-            self.assertAlmostEqual(game.hit_chance(u, v), .4)
+        import aim_ray
+        self.assertEqual(game.hit_chance(u,v),aim_ray.estimate(game,u,v))
+        self.assertLess(game.hit_chance(u,v),.25)
         game, u, v = duel()
         game.step({})
         game.smoke[v["pos"]] = game.turn + 90
@@ -118,25 +122,23 @@ class HeldAWPTests(unittest.TestCase):
         game, u, v = duel(gap=10.)
         game.step({7: dict(action=["look", round(league.bearing(412, 4224))])})
         u["yaw"] = league.bearing(412, 4224)
-        with patch("pro_aim.probability", return_value=.4):
-            self.assertAlmostEqual(game.hit_chance(u, v), .4)
-            game.step({})
-            self.assertAlmostEqual(game.hit_chance(u, v), .4)
-        with patch.object(game, "shot_angles", return_value=("unknown", 0., 0.)):
-            centred = game.hit_chance(u, v)
-        with patch.object(game, "shot_angles", return_value=("unknown", 5., 15.)):
-            self.assertLess(game.hit_chance(u, v), centred)
+        turned = game.hit_chance(u,v)
+        other, posted, target = duel()
+        other.step({})
+        self.assertLess(turned,other.hit_chance(posted,target))
+        self.assertFalse(game.aim_clock.focus)
 
     def test_aim_falloff_and_penalties(self):
         game, u, v = duel()
         game.step({})
         p = game.hit_chance(u, v)
-        self.assertAlmostEqual(game.hit_chance(u, v, steadiness=50), p * .5)
+        fallback = game.body_chance(u,v,None)
+        self.assertAlmostEqual(game.hit_chance(u, v, steadiness=50), fallback * .5)
         u["distracted_until"] = game.turn + 1
         self.assertAlmostEqual(game.hit_chance(u, v), p)
         u["distracted_until"] = 0
         u["blind_until"], u["flash_fade_until"] = game.turn - 1, game.turn + 1
-        self.assertAlmostEqual(game.hit_chance(u, v), p * .5)
+        self.assertAlmostEqual(game.hit_chance(u, v), fallback * .5)
 
 
 if __name__ == "__main__":

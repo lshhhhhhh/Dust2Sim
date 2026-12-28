@@ -95,7 +95,9 @@ class SeatGame(LeagueGame):
                     if other["side"] != me["side"]:
                         line = self.shot_line(me,other)
                         depth = next((i for i,body in enumerate(line) if body is other),None)
-                        within = depth is not None and depth < WEAPONS[me["gun"]].max_bodies
+                        # A visible shoulder may lie outside the centre-line proxy.
+                        # Never turn a missing proxy intersection into a forced miss.
+                        within = (depth if depth is not None else len(line)) < WEAPONS[me["gun"]].max_bodies
                         contact.update(exposure=25*len(self.player_points(me,other)),speed=round(other["speed"],2),
                                        hit_pct=round(100*self.hit_chance(me,other)) if within else 0)
                         if line and line[0] is not other:

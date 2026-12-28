@@ -5,7 +5,7 @@ Features: distance (CS2 units), shooter and target speed, body exposure, the
 crosshair yaw error 31.25 ms before the shot, whether the shot continues a burst,
 and for some guns the error 203 ms before and whether the angle was held/tracked.
 
-The calibrated curves predict visible shots. Movement and flash recovery
+Normal visual fire uses aim_ray. For the remaining cases, movement and flash recovery
 can still reduce accuracy.
 Hearing-only estimates retain their conservative cap.
 """
@@ -27,6 +27,11 @@ from cs2_map import XY, exposure_percent
 FEATURES = ("intercept", "distance", "shooter_speed", "target_speed", "cover",
             "recent_yaw", "followup", "early_yaw", "held", "tracked")
 WIDTH = {"geometry": 5, "recent": 6, "preaim": 8, "history": 10}
+# Log-odds shifts estimated on the 52 development maps, seven non-AWP
+# weapons. See docs/high-cover.md for the cohorts and held-out checks.
+UPPER_HIT = -0.04933142287837278
+UPPER_HEAD_GIVEN_HIT = 0.8261471435244684
+HEAD_ONLY_HIT = -0.7594614099570778
 ARTIFACT = json.loads((ASSETS.parent / "pro_aim_models.json").read_text("utf-8"))
 if ARTIFACT["format"] != "dust-pro-angle-2" or tuple(ARTIFACT["features"]) != FEATURES:
     raise ValueError("Unknown shot model")
@@ -103,6 +108,8 @@ def with_pro_aim(base):
             self.tracker=tracking_state.Tracker(TRACKER,seed)
             self.aim_clock = target_clock.Clock(TIMING)
             self.last_fire = {}
+            self._aim_stream = {}
+            self._aim_last = {}
             self.sequence = ItemSequence(PROFILE["reset_ms"])
             self.shot_clock = 0
             super().__init__(*args, **kwargs)
@@ -235,7 +242,7 @@ def with_pro_aim(base):
                                        self.recovery_state(u),distance)
 
         def shot_state(self, u, v):
-            # The original integer label remains for the camera fit only.
+            # Ordinal and same-target depth also select the tracking phase.
             now = max(self.turn * league.TICK_MS, self.shot_clock)
             return self.sequence.read((u["id"], u["gun"]), now, v["id"])
 
@@ -245,6 +252,39 @@ def with_pro_aim(base):
                 return old
             d = math.sqrt(distance2(self.coordinate(u), self.coordinate(first))) * cover.SCALE
             return shot_profile.weights(old, self.item_offsets(u,d)[1])
+
+        def high_cover(self, u, v):
+            if u["side"] == v["side"] or u["gun"] not in ("pistol","deagle","rifle","smg"):
+                return None
+            start, feet = tuple(self.coordinate(u)), tuple(self.coordinate(v))
+            result = league.high_cover_target(start, feet)
+            if result is not None and self.smoke:
+                clouds = self.optical_smoke()
+                origin = cover.eye(start)
+                if (cover.obscured(origin, cover.eye(feet), clouds) or
+                        cover.obscured(origin, result[1], clouds)):
+                    return None
+            return result
+
+        def visual_profile(self, u, v):
+            points, weights, share = super().visual_profile(u, v)
+            if len(points) == 1 and 1 in points:
+                extra = self.high_cover(u,v)
+                if extra is not None:
+                    # Hit probability already includes cover. Only select a
+                    # location here, without reapplying the open head fraction.
+                    group, point = extra
+                    if group == 1:
+                        return points, {1: 1.}, 1.
+                    q = shot_profile.adjust(share, UPPER_HEAD_GIVEN_HIT)
+                    points[group] = point
+                    return points, {1: q, group: 1.-q}, 1.
+            return points, weights, share
+
+        def uses_visual_ray(self,u,v,steadiness):
+            # The directional fits exclude flash recovery and impaired fire.
+            return (u["side"]!=v["side"] and u["flash_fade_until"]<=self.turn and
+                    (steadiness is None or steadiness>=u["steadiness"]))
 
         def fire_bullet(self, u, v, damage, *, steadiness=None):
             self.tracker.start()
@@ -291,6 +331,12 @@ def with_pro_aim(base):
                 p=math.fsum(expected(v) for v in bins)/len(bins)
             else:
                 p=shot_profile.adjust(p,offset)
+            # Fallback curve for shots outside the fitted ray sample.
+            # Keep the original four samples for perception and model inputs.
+            if visible is not None and exposure == 25:
+                extra = self.high_cover(u,visible)
+                if extra is not None:
+                    p = shot_profile.adjust(p, HEAD_ONLY_HIT if extra[0] == 1 else UPPER_HIT)
             # Professional samples exclude flash.
             if steadiness is not None:
                 p *= min(1., steadiness / max(1, u["steadiness"]))

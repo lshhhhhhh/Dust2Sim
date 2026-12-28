@@ -60,7 +60,7 @@ class HearingTests(unittest.TestCase):
         fire = {0: dict(action=["shoot", 5])}
         self.assertFalse(g.step(fire)["shots"])  # Acquiring the target.
         self.assertEqual(g.observe(5)["gunshots"], [])
-        with patch.object(g.rng, "random", return_value=1.):
+        with patch("aim_ray.path", return_value=[]):
             frame = g.step(fire)
         self.assertGreater(len(frame["shots"]), 1)
         self.assertFalse(any(s[-1] for s in frame["shots"]))

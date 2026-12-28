@@ -42,7 +42,7 @@ class TaggingTests(unittest.TestCase):
             g.prepare_actions({},[])
             g.shot_clock=g.turn*TICK_MS+183
             damage={}
-            with patch.object(g.rng,"random",return_value=roll):
+            with patch("aim_ray.path", return_value=[] if roll else [(v,2)]):
                 self.assertTrue(g.fire_bullet(u,v,damage))
             g.resolve_damage(damage)
             self.assertEqual(bool(g.pending_tags),roll==0.)

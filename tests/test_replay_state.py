@@ -5,7 +5,6 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from pro_aim import MODELS
 
 from league import bearing
 from loadout import new_half
@@ -55,12 +54,13 @@ class ReplayStateTests(unittest.TestCase):
         game.units[7]["yaw"] = bearing(3498, 1217)
         frames = [game.frame()]
         u, v = game.units[7], game.units[3]
-        with patch("pro_aim.probability", return_value=.37) as probability:
+        import aim_ray
+        with patch("aim_ray.estimate", return_value=.37) as estimate:
             self.assertAlmostEqual(game.hit_chance(u, v), .37)
-            self.assertIs(probability.call_args.args[0], MODELS["AWP"])
-            probability.reset_mock()
+            estimate.assert_called_once_with(game,u,v)
+        with patch("aim_ray.fire", wraps=aim_ray.fire) as fire:
             frames.append(game.step({7: dict(action=["shoot", 3])}))
-            self.assertIs(probability.call_args.args[0], MODELS["AWP"])
+            fire.assert_called_once_with(game,u,v)
         self.assertEqual(len(frames[1]["shots"]), 1)
         clip = plan(game, frames)
         self.assertEqual(clip[0]["scopeSource"], "presentation")

@@ -48,8 +48,8 @@ BALLISTICS = {
     "deagle": ((53, 3.9, 1.864, .85),)*2,
 }
 # CS2 hitgroup codes: 1 head, 2 chest, 3 stomach, 4/5 arms, 6/7 legs, 8 neck.
-HITGROUP_MULTIPLIER = {2: 1., 3: 1.25, 4: 1., 5: 1., 6: .75, 7: .75}
-ARMORED_GROUPS = {2, 3, 4, 5}          # the head is armored only with a helmet
+HITGROUP_MULTIPLIER = {8: 1., 2: 1., 3: 1.25, 4: 1., 5: 1., 6: .75, 7: .75}
+ARMORED_GROUPS = {2, 3, 4, 5, 8}          # the head is armored only with a helmet
 # First seven hitgroups, matched to screened shots from 52 professional maps.
 # See docs/rifle-sources.json for the individual weapons. Use a Jeffreys
 # half-count in each region, including rare regions with no observations.
@@ -69,8 +69,8 @@ HIT_LOCATIONS = {
 def bullet_damage(gun, side, group, distance, armor, helmet=False):
     """Health and armor loss of one CS2 bullet. Distance is in CS2 units."""
     base, head, ratio, keep = BALLISTICS[gun][side]
-    multiplier = head if group in (1, 8) else HITGROUP_MULTIPLIER[group]
-    protected_part = group in ARMORED_GROUPS or (helmet and group in (1, 8))
+    multiplier = head if group == 1 else HITGROUP_MULTIPLIER[group]
+    protected_part = group in ARMORED_GROUPS or (helmet and group == 1)
     cdef mech.Damage loss = mech.bullet(base, multiplier, keep, distance, ratio, armor, protected_part)
     return loss.hp, loss.armor
 
