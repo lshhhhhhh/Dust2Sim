@@ -359,6 +359,24 @@ def cell_touches(cell, feet):
                        (feet[0], feet[1], feet[2]+BODY_CENTRE))
 
 
+def _cell_xyz(point):
+    # Use the same map coordinates and precision on the wire and in the tape.
+    return [round(c,4) for c in point]
+
+
+def _seen_cells(cells, eye, yaw, clouds):
+    # Trace to the plume sample used by cell_touches. The recorded base itself
+    # can be embedded in the floor. Never quantize the ray to a nav node.
+    seen = []
+    for point in cells:
+        if not in_view(eye, yaw, point):
+            continue
+        target = (point[0], point[1], point[2]+BODY_CENTRE)
+        if cover.clear(eye, target) and not (clouds and cover.obscured(eye, target, clouds)):
+            seen.append(_cell_xyz(point))
+    return seen
+
+
 @lru_cache(maxsize=16384)
 def smoke_touches_cell(cloud, cell):
     return (math.dist(XYZ[cloud], cell) <= SMOKE_EXTINGUISH_RADIUS and
@@ -757,9 +775,29 @@ class LeagueGame(GroundGame, Game):
     def visible_zones(self,u):
         if not u["hp"]:
             return []
-        zones=[dict(kind="fire",node=n,until=until) for n,(_,until) in self.fires.items()
-               if until>self.turn and (u["id"] in self.fire_contacts.get(n,()) or self.perceives(u,n))]
-        if u["blind_until"]>self.turn:
+        zones = []
+        blind = u["blind_until"] > self.turn
+        if self.burn_fields and not blind:
+            eye = cover.eye(self.coordinate(u))
+            clouds = self.optical_smoke()
+        for n, (_, until) in self.fires.items():
+            if until <= self.turn:
+                continue
+            known = u["id"] in self.fire_contacts.get(n,()) or self.perceives(u,n)
+            field = self.burn_fields.get(n)
+            if field is None:
+                if known:
+                    zones.append(dict(kind="fire", node=n, until=until))
+                continue
+            # Contact remembers the source, not the changing shape behind cover.
+            cells = [] if blind else _seen_cells(field.cells, eye, u["yaw"], clouds)
+            if known:
+                zones.append(dict(kind="fire", node=n, until=until, cells=cells))
+            elif cells:
+                # A visible fringe must not disclose the hidden landing point.
+                zones.append(dict(kind="fire", node=_cue_node(tuple(cells[0])), until=until,
+                                  cells=cells, node_is_estimate=True))
+        if blind:
             return zones
         for p in self.airborne:
             if self.perceives(u,p["node"]):
@@ -1759,7 +1797,7 @@ class LeagueGame(GroundGame, Game):
                           for p in self.airborne],
             fires=[dict(pos=XY[n],node=n,until=until,
                         **(dict(lineup=self.burn_fields[n].name,
-                                cells=[[round(c,4) for c in p] for p in self.burn_fields[n].cells])
+                                cells=[_cell_xyz(p) for p in self.burn_fields[n].cells])
                            if n in self.burn_fields else {})) for n,(_,until) in self.fires.items()],
             area_events=self.area_events,area_damage=self.area_damage,throw_events=self.throw_events,
             bursts=self.flash_events, **({"buy_receipts": self.buy_receipts, "shop_trades": self.shop_trades} if 0 < self.turn <= BUY_TICKS else {}))
