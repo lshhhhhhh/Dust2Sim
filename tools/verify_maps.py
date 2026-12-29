@@ -1,4 +1,4 @@
-"""Mandatory two-map check before preparing a new referee or contestant kit."""
+"""Check the two release maps. Use --with-ancient to include the optional pack."""
 import hashlib
 import json
 import os
@@ -8,7 +8,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = {"dust2": {"A_CAR_FIRE","B_WINDOW_SMOKE","FIRE_3440_1182"},
-            "inferno": {"T_STONE_POP_FLASH","B_COFFINS_SMOKE","B_FIRST_FIRE"}}
+            "inferno": {"T_STONE_POP_FLASH","B_COFFINS_SMOKE","B_FIRST_FIRE"},
+            "ancient": {"SMOKE_965_5273", "FIRE_1958_6328", "FIRE_4228_4886"}}
 
 
 def require(condition, message):
@@ -67,7 +68,7 @@ def check_map(key):
     print(json.dumps(dict(engine=engine, rules=shared), sort_keys=True))
 
 
-def run():
+def run(with_ancient=False):
     def command(*args, key="dust2", capture=False):
         env = dict(os.environ, CS2SIM_MAP=key, DUST2SIM_MAP=key)
         return subprocess.run([sys.executable, "-B", "-X", "utf8", *args], check=True,
@@ -76,19 +77,25 @@ def run():
 
     command("tools/import_map.py", "--check")
     command("tools/import_inferno.py", "--check")
+    keys = ["dust2", "inferno"]
+    if with_ancient:
+        command("tools/import_ancient.py", "--check")
+        keys.append("ancient")
     results = []
-    for key in REQUIRED:
+    for key in keys:
         results.append(json.loads(command(str(Path(__file__).resolve()), key, key=key, capture=True)))
         print(f"{key}: Standard and Pro, fast vs strict, 2 rounds each OK", flush=True)
-    require(results[0]["engine"] == results[1]["engine"], "Different engine binaries")
-    a, b = (r["rules"] for r in results)
-    require(a == b, f"Gameplay settings differ: {[k for k in a.keys() | b.keys() if a.get(k) != b.get(k)]}")
+    for key, result in zip(keys[1:], results[1:]):
+        require(results[0]["engine"] == result["engine"], f"Different engine binaries on {key}")
+        a, b = results[0]["rules"], result["rules"]
+        require(a == b, f"Gameplay settings differ on {key}: "
+                f"{[k for k in a.keys() | b.keys() if a.get(k) != b.get(k)]}")
     command("-m", "unittest", "discover", "-s", "tests")
     command("-m", "unittest", "discover", "-s", "native", "-p", "test_*.py")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 1:
-        run()
+    if sys.argv[1:] in ([], ["--with-ancient"]):
+        run(with_ancient=bool(sys.argv[1:]))
     else:
         check_map(sys.argv[1])

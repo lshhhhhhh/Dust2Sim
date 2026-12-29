@@ -24,6 +24,8 @@ Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams
 
 Dust II and Inferno now use the same referee, including shooting, cover, sound-guided sprays and grenade flight validation. Dust II remains the default. [Inferno setup and cross-map checks](docs/inferno.md)
 
+[Optional Ancient pack (experimental)](docs/ancient.md) for local 5v5 simulations and JSON replays. Run `python tools/import_ancient.py --download`, then select `--map ancient`.
+
 **2.2.0** Dust II has 140 throws sampled from match demos. Short direct throws check the map along the flight arc. Long and banked throws require a recorded setup. Read targets from the opening board and stay in position until release. [Lineups and migration](docs/utility.md)
 
 **2.1.3** Fixed an issue where the chest intercepted every shot aimed at the head from a steep uphill angle. Standard and Pro now sample several heights on the head and use the first body part struck by the selected ray. [Uphill shots](docs/protocol.md#掩体与命中部位)

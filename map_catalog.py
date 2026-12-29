@@ -83,8 +83,13 @@ def _inferno():
     return PACK
 
 
+def _ancient():
+    from ancient_pack import PACK
+    return PACK
+
+
 # Use fixed factories. Never import module names from the command line.
-_PACKS = {"dust2": _dust2, "inferno": _inferno}
+_PACKS = {"dust2": _dust2, "inferno": _inferno, "ancient": _ancient}
 MAPS = tuple(_PACKS)
 _active = None
 
