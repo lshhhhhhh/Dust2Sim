@@ -3,7 +3,7 @@
 The query path integrates this same conditional distribution without drawing
 from the match, shot or tracking RNGs. See docs/aim-research.md.
 """
-from libc.math cimport sin, cos, atan2, hypot, log, log1p, exp, tan, sqrt, round as round_near
+from libc.math cimport sin, cos, atan2, hypot, log, log1p, exp, tan, tanh, sqrt, round as round_near
 import json
 import random
 import cover
@@ -17,7 +17,6 @@ include "aim_fit.pxi"
 
 cdef dict gunids = {name:i for i,name in enumerate(fit_data["guns"])}
 cdef list profiles = fit_data["profiles"]
-cdef dict errors = fit_data["track"]["errors"]
 cdef list awp = fit_data["awp"]
 cdef list centers = fit_data["centers"]
 cdef double factor=SCALE
@@ -219,7 +218,6 @@ cdef tuple moments(double d,double ss,double age,double gap,double motion,int ph
 
 # Signed correction in the current reference plane, before the cone is sampled.
 corr=fit_data['correction']
-draws=corr['errors']
 cdef double C[2][4][23]
 cdef double rad=corr['radius'], half=corr['half'], torso=corr['chest'],low=corr['low'],high=corr['high']
 for stateid in range(2):
@@ -326,11 +324,57 @@ cdef tuple smg_moments(double d,double ss,double age,double gap,double motion,in
     return a[0],exp(a[1]),a[2],exp(a[3])
 
 
+cdef double elevation[2][4]
+for g in range(2):
+    for i in range(2):
+        elevation[g][i] = fit_data["follow"][fit_data["guns"][g]]["height"][i]
+        elevation[g][i+2] = fit_data["follow"][fit_data["guns"][g]]["slope"][i]
+    if not (0 < elevation[g][0] < elevation[g][1] and 0 < elevation[g][2] < elevation[g][3]):
+        raise ValueError("Invalid rifle elevation quantiles")
+
 cdef struct Aim:
     double x, z, mx, mz, sx, sz, yaw, dz, d, motion, r1, r2
+    double soft, width
     int gun, now
 
-cdef list prepare(game, u, v, origin, feet, Aim *a, bint preview=False):
+cdef inline double height(Aim *a, double z) noexcept:
+    # Ease only the upper tail on the target plane, prior to weapon scatter.
+    if a.width > 0. and z > a.soft:
+        return a.soft + a.width*tanh((z-a.soft)/a.width)
+    return z
+
+# First / later for rifles, SMGs, pistols and Deagle, then AWP and
+# the two linked rifle states (correcting / holding).
+DEF GROUPS = 11
+cdef struct Gaussian:
+    double mx, mz, lxx, lzx, lzz
+cdef Gaussian noise[GROUPS]
+
+cdef void init_noise() except *:
+    cdef int i
+    cdef double xx, xz, zz
+    if len(fit_data["gaussian"]) != GROUPS:
+        raise ValueError("Missing aim distributions")
+    for i, row in enumerate(fit_data["gaussian"]):
+        xx, xz, zz = row["cov"]
+        if not (xx > 0. and xx*zz > xz*xz):
+            raise ValueError("Invalid aim covariance")
+        noise[i].mx, noise[i].mz = row["mean"]
+        noise[i].lxx = sqrt(xx)
+        noise[i].lzx = xz/noise[i].lxx
+        noise[i].lzz = sqrt(zz-noise[i].lzx*noise[i].lzx)
+init_noise()
+
+cdef inline void gaussian(int group, double u, double v, double *x, double *z) noexcept:
+    # Box-Muller on [0,1), then the fitted Cholesky factor. Keep both axes
+    # on the same draw, including the signed cross term.
+    cdef double radius = sqrt(-2.*log1p(-u))
+    cdef double theta = TWOPI*v
+    cdef double a = radius*cos(theta), b = radius*sin(theta)
+    x[0] = noise[group].mx + noise[group].lxx*a
+    z[0] = noise[group].mz + noise[group].lzx*a + noise[group].lzz*b
+
+cdef int prepare(game, u, v, origin, feet, Aim *a, bint preview=False) except -1:
     """Conditional mean and scale, projected anchor and two weapon cone radii."""
     cdef int uid=u["id"], vid=v["id"], gid=gunids[game.model_name(u)]
     cdef int now=max(game.turn*TICK_MS,game.shot_clock)
@@ -339,7 +383,7 @@ cdef list prepare(game, u, v, origin, feet, Aim *a, bint preview=False):
     cdef double d=max(1.,hypot(dx,dy)*SC), ss=u['speed_ups']
     cdef double motion=tracking_state.displacement(game.view_samples,now,uid,vid,d) or 0.
     cdef double xx=0., zz=0., mx,sx,mh,sh
-    cdef int cl,orient,abd,phase,held=0,idx
+    cdef int cl,orient,abd,phase,held=0,idx,group
     cdef bint linked
     state=game.aim_clock.focus.get(uid)
     if state and state.other==vid and (not preview or now-state.last<=25):
@@ -364,6 +408,10 @@ cdef list prepare(game, u, v, origin, feet, Aim *a, bint preview=False):
     phase=0 if number==1 else 1 if number==2 else 2 if number<=5 else 3
     prev=game._aim_last.get(uid)
     linked=bool(gid!=7 and prev and prev[0]==vid and prev[1]==gid and 0<now-prev[2]<=250 and depth>1)
+    a.soft=a.width=0.
+    if linked and gid<2:
+        a.soft=min(elevation[gid][0],d*elevation[gid][2])
+        a.width=min(elevation[gid][1],d*elevation[gid][3])-a.soft
     if linked:
         px,ph,pm=prev[3:]
     a.dz=(feet[2]-origin[2])*SC
@@ -372,13 +420,13 @@ cdef list prepare(game, u, v, origin, feet, Aim *a, bint preview=False):
         xx,zz=anchor(v,dx*SC,dy*SC,a.dz,gid==7)
     if linked and gid<2 and phase>0 and now-prev[2]<=125:
         held,mx,sx,mh,sh=correction(d,ss,age,motion,phase,cl,orient,abd,xx,zz,px,ph,pm,now-prev[2])
-        pool=draws[held]
+        group=9+held
     else:
         if gid==2 or gid==3:
             mx,sx,mh,sh=smg_moments(d,ss,age,gap,motion,phase,cl,orient,gid,px,ph,pm,linked)
         else:
             mx,sx,mh,sh=moments(d,ss,age,gap,motion,phase,cl,orient,abd,gid,xx,px,ph,pm,linked)
-        pool=errors[str(8 if gid==7 else gid//2*2+int(phase>0))]
+        group=8 if gid==7 else gid//2*2+int(phase>0)
     if held:
         sx*=retention
         sh*=retention
@@ -402,7 +450,7 @@ cdef list prepare(game, u, v, origin, feet, Aim *a, bint preview=False):
     a.motion=motion
     a.gun=gid
     a.now=now
-    return pool
+    return group
 
 cdef inline tuple endpoint(Aim *a, origin, double x,double z,double yaw_error,double pitch_error):
     x+=a.x
@@ -412,26 +460,41 @@ cdef inline tuple endpoint(Aim *a, origin, double x,double z,double yaw_error,do
     return (origin[0]+a.d/SC*cos(yaw), origin[1]-a.d/SC*sin(yaw),
             origin[2]+a.d/SC*tan(clip(pitch,-1.5707,1.5707)))
 
-def fire(game,u,v):
-    """Commit the pre-spread residual only once. Recoil is compensated."""
+cdef tuple sample_shot(game,u,v,bint native):
+    """Both paths draw the same pair and advance the same per-shooter stream."""
     cdef Aim a
-    cdef double ex,ez,x,z,t,r,yaw=0.,pitch=0.
+    cdef double ex,ez,x,z,raw,t,r,yaw=0.,pitch=0.,u0,u1
     uid=u["id"]
     rng=game._aim_stream.get(uid)
     if rng is None:
         rng=game._aim_stream[uid]=random.Random(f"aim-ray:{game.tracker.seed}:{uid}")
     origin=cover.eye(game.coordinate(u))
-    pool=prepare(game,u,v,origin,game.coordinate(v),&a)
-    ex,ez=rng.choice(pool)
+    cdef int group=prepare(game,u,v,origin,game.coordinate(v),&a)
+    u0=rng.random()
+    u1=rng.random()
+    gaussian(group,u0,u1,&ex,&ez)
     x=a.mx+a.sx*ex
-    z=a.mz+a.sz*ez
+    raw=a.mz+a.sz*ez
+    z=height(&a,raw)
     game._aim_last[uid]=(v["id"],a.gun,a.now,x,z,a.motion)
     for radius in (a.r1,a.r2):
         t=rng.random()*TWOPI
         r=radius*rng.random()
         yaw+=cos(t)*r
         pitch+=sin(t)*r
+    if native:
+        # The dedicated server applies its own punch and spread. Preserve the
+        # four disk draws above so the next tracking pair is the same.
+        return endpoint(&a, origin, x, z, 0., 0.), raw
     return endpoint(&a, origin, x, z, yaw, pitch)
+
+def fire(game,u,v):
+    """Commit the pre-spread residual only once. Recoil is compensated."""
+    return sample_shot(game,u,v,False)
+
+def native_aim(game,u,v):
+    """Return the pre-spread endpoint and original elevation for native replay."""
+    return sample_shot(game,u,v,True)
 
 cdef struct Target:
     Pose *pose
@@ -500,22 +563,14 @@ def path(game,shooter,end):
             entries.append((t,body['id'],group))
     return [(game.units[k],part) for _,k,part in sorted(entries)]
 
-# Deterministic numerical integration for contacts. Stratify the empirical
-# *pairs* in 2D; use a low-discrepancy sequence for the two weapon disks.
-DEF SIDE = 8
-DEF COUNT = SIDE * SIDE
-cdef dict samples = {}
-cdef double disk[COUNT][4]
-
-def _strata(pairs):
-    ordered=sorted(pairs)
-    n=len(ordered)
-    result=[]
-    for col in range(SIDE):
-        strip=sorted(ordered[col*n//SIDE:(col+1)*n//SIDE],key=lambda item:item[1])
-        for row in range(SIDE):
-            result.append(strip[(2*row+1)*len(strip)//(2*SIDE)])
-    return result
+# Deterministic Hammersley integration, independent of match randomness.
+# AWP hold and acquisition can differ by only a couple of percentage points.
+# Use sub-percentage resolution for that distribution only.
+DEF COUNT = 64
+DEF AWP_COUNT = 256
+cdef int node_count[GROUPS]
+cdef double nodes[GROUPS][AWP_COUNT][2]
+cdef double disk[AWP_COUNT][4]
 
 def _radical(int i, int base):
     value=0.
@@ -526,10 +581,13 @@ def _radical(int i, int base):
         i//=base
     return value
 
-def _init_integration():
-    for pool in [*errors.values(),*draws]:
-        samples[id(pool)]=_strata(pool)
-    for j in range(COUNT):
+cdef void _init_integration() except *:
+    cdef int j, group
+    for group in range(GROUPS):
+        node_count[group]=AWP_COUNT if group==8 else COUNT
+        for j in range(node_count[group]):
+            gaussian(group,(j+.5)/node_count[group],_radical(j,2),&nodes[group][j][0],&nodes[group][j][1])
+    for j in range(AWP_COUNT):
         for i,(angle,radial) in enumerate([(3,5),(7,11)]):
             t=TWOPI*_radical(j+1,angle)
             r=_radical(j+1,radial)
@@ -545,12 +603,13 @@ def estimate(game,u,v):
     cdef double ex,ez,dx,dy,dz,t=0.,length
     origin=cover.eye(game.coordinate(u))
     feet=game.coordinate(v)
-    pool=prepare(game,u,v,origin,feet,&a,True)
-    cdef list pairs=samples[id(pool)]
+    cdef int group=prepare(game,u,v,origin,feet,&a,True)
+    cdef int count=node_count[group]
     locate(&body,v,feet,origin)
-    for j in range(COUNT):
-        ex,ez=pairs[j]
-        end=endpoint(&a,origin,a.mx+a.sx*ex,a.mz+a.sz*ez,
+    for j in range(count):
+        ex=nodes[group][j][0]
+        ez=nodes[group][j][1]
+        end=endpoint(&a,origin,a.mx+a.sx*ex,height(&a,a.mz+a.sz*ez),
                      a.r1*disk[j][0]+a.r2*disk[j][2],a.r1*disk[j][1]+a.r2*disk[j][3])
         dx=end[0]-origin[0]
         dy=end[1]-origin[1]
@@ -558,4 +617,4 @@ def estimate(game,u,v):
         length=sqrt(dx*dx+dy*dy+dz*dz)
         if length and intersect(&body,origin,dx/length,dy/length,dz/length,&t):
             hits+=1
-    return hits/<double>COUNT
+    return hits/<double>count

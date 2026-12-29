@@ -1,5 +1,6 @@
 """Live directional fire and its read-only contact estimate, Dust II."""
 import math
+from itertools import cycle
 import unittest
 from unittest.mock import patch
 
@@ -34,6 +35,86 @@ def lane(gun="rifle", side=0, seed=47):
 
 
 class VisualRayTests(unittest.TestCase):
+    def test_gaussian_uses_both_axes_and_preserves_the_cross_term(self):
+        g,u,v = lane()
+        g.shot_clock = 20000
+        # Probe a circle in standard-normal space with a fixed unlinked shot.
+        # Four spread draws must still be consumed on the native path.
+        def offset(r,theta):
+            values = iter([-math.expm1(-.5*r*r),theta,0.,0.,0.,0.])
+            class Stream:
+                random = staticmethod(values.__next__)
+            g._aim_stream[1] = Stream()
+            aim_ray.native_aim(g,u,v)
+            self.assertIsNone(next(values,None))
+            return g._aim_last[1][3:5]
+        x,z = offset(0.,0.)
+        x1,z1 = offset(1.,0.)
+        x2,z2 = offset(1.,.25)
+        x3,z3 = offset(2.,.5)
+        self.assertGreater(x1,x)
+        self.assertAlmostEqual(x2,x)
+        self.assertGreater(z2,z)
+        self.assertLess(z1,z)  # Rifle first-shot covariance is negative.
+        self.assertAlmostEqual(x3-x,-2.*(x1-x))
+        self.assertAlmostEqual(z3-z,-2.*(z1-z))
+
+    def test_native_and_referee_share_pre_spread_tracking(self):
+        for side in (0, 1):
+            a,u,v = lane(side=side)
+            b,s,t = lane(side=side)
+            different = reduced = 0
+            for i in range(600):
+                now = 20000 + i//10 * 2000 + i%10 * 100
+                for g in (a,b):
+                    g.shot_clock = now
+                    g.turn = now//200
+                # Only the referee applies the two weapon scatter disks.
+                end = aim_ray.fire(a,u,v)
+                crosshair, raw = aim_ray.native_aim(b,s,t)
+                self.assertEqual(a._aim_last, b._aim_last)
+                different += end != crosshair
+                z = a._aim_last[1][4]
+                if i%10 == 0 or raw <= 0:
+                    self.assertEqual(raw, z)
+                if z != raw:
+                    self.assertLess(z, raw)
+                    reduced += 1
+                if i%10:
+                    self.assertLessEqual(z, 15.23)
+                for g in (a,b):
+                    g.sequence.commit((1,"rifle"),now,7,g.model_name(g.units[1]))
+            self.assertGreater(reduced, 0)
+            self.assertGreater(different, 0)
+            self.assertEqual(a._aim_stream[1].getstate(),b._aim_stream[1].getstate())
+
+    def test_only_linked_rifles_limit_upward_errors(self):
+        # Inject an extreme residual, not a hit or a target point. Cover the
+        # same-target clock boundary independently of the weapon burst clock.
+        class Extreme:
+            def __init__(self):
+                self.random = cycle((1.-2.**-53,.25,0.,0.,0.,0.)).__next__
+        for gun,side in (("rifle",0),("rifle",1),("pistol",0),("smg",0),("awp",1)):
+            g,u,v = lane(gun,side)
+            g._aim_stream[1] = Extreme()
+            g.shot_clock = 20000
+            aim_ray.native_aim(g,u,v)
+            old = g._aim_last[1]
+            key = (1,gun)
+            g.sequence.commit(key,20000,7,g.model_name(u))
+            for gap,other in ((100,7),(100,8),(250,7),(251,7)):
+                g.shot_clock = 20000 + gap
+                # A previous upward miss plus an extreme vertical draw must
+                # still exercise the limiter after robust scale calibration.
+                g._aim_last[1] = (other, old[1], 20000, 0., 12., 0.)
+                _,raw = aim_ray.native_aim(g,u,v)
+                z = g._aim_last[1][4]
+                if gun=="rifle" and gap<=250 and other==7:
+                    self.assertGreater(raw,50.)
+                    self.assertLessEqual(z,15.23)
+                else:
+                    self.assertEqual(z,raw)
+
     def test_lower_contact_and_live_first_shots(self):
         for gun,side in (("pistol",0),("pistol",1),("rifle",0),("rifle",1),
                          ("smg",0),("smg",1),("deagle",0),("awp",1)):
