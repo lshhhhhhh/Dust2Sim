@@ -23,7 +23,7 @@ from loadout import (GRENADE_LIMITS, TOTAL_GRENADES, MAX_CASH, PRICES, SIDE_PRIC
                      new_half, purchase, wallet, weapon_side)
 from cs2_map import (AIR_NEXT, JUMP_ROUTES, JUMP_STEPS, MID_DOORS, NAV, SITES, SMOKE_RADIUS, STEP, XY, XYZ, advance,
                        exposure_percent, smoke_landing, SMOKE_SPOTS, static_visible, stride_path, shot_clearance)
-from utility_lineups import LINEUPS, find_lineup, lineup_table, sampled_track, world_track, burn_pattern
+from utility_lineups import LINEUPS, find_lineup, upcoming_lineup, lineup_table, sampled_track, world_track, burn_pattern
 
 
 POST_ROUND_TICKS = ticks(5)
@@ -512,6 +512,8 @@ class LeagueGame(GroundGame, Game):
         self.next_shot_ms = [0] * len(self.units)
         self.start_yaw = [0.] * len(self.units)
         self.moving_preaim = {}
+        # Preserve the last active movement only while using the hands to throw.
+        self.move_intent = [None] * len(self.units)
         self.shot_offsets_ms = []
         self.shot_hitgroups = []
         self.shot_health = []
@@ -1020,32 +1022,73 @@ class LeagueGame(GroundGame, Game):
         return (u["pos"] in AIR_NEXT or
                 (isinstance(rail,Rail) and 0 < rail.fraction < 1 and (rail.a,rail.b) in JUMP_STEPS))
 
+    def approaching_throw(self, u, kind, target):
+        move = self.move_intent[u["id"]]
+        if not move or not 0 <= move[1] < len(XY) or (move[0] == "move" and len(move) != 2):
+            return None
+        return upcoming_lineup(kind, u["pos"], target, move[1])
+
     def start_throw(self, u, kind, args):
-        if not u[kind] or self.turn < throw_ready_at(u):
+        if not u[kind] or self.turn < throw_ready_at(u) or self.airborne_thrower(u):
             return
         requested = args[0]
         feet = self.coordinate(u)
         target = requested
-        if kind=="smoke" and len(args)==1 and not find_lineup(kind,u["pos"],requested,feet):
+        at_feet = kind == "smoke" and args[1:] == ["feet"]
+        lineup = None
+        if not at_feet and u["speed_ups"] > 0:
+            lineup = self.approaching_throw(u, kind, requested)
+        if (not lineup and kind == "smoke" and len(args) == 1
+                and not find_lineup(kind, u["pos"], requested, feet)):
             target = smoke_landing(requested)
-        if self.airborne_thrower(u) or not throw_solution(kind,u["pos"],target,feet):
+        if not lineup and not throw_solution(kind, u["pos"], target, feet):
             return
-        release = self.turn + THROW_WINDUP
-        u["throwing"] = dict(kind=kind, requested=requested, target=target, release=release,
-                             feet=kind=="smoke" and args[1:]==["feet"])
+        u["throwing"] = dict(kind=kind, requested=requested, target=target, feet=at_feet)
+        if lineup is not None:
+            u["throwing"]["lineup"] = lineup
+        self.set_release(u, self.turn + THROW_WINDUP)
+        self.throw_events.append(dict(phase="prepare",kind=kind,owner=u["id"],at=self.turn))
+
+    def set_release(self, u, release):
+        u["throwing"]["release"] = release
         u["hands_after_throw"] = release + THROW_REDRAW
         u["gun_after_throw"] = release + (THROW_REDRAW if u.get("knife") else weapon_loot.switch_delay(u))
-        self.throw_events.append(dict(phase="prepare",kind=kind,owner=u["id"],at=self.turn))
+
+    def stow_throw(self, u):
+        # A voluntary interruption must not grant an instant shot.
+        kind = u["throwing"]["kind"]
+        self.set_release(u, self.turn)
+        self.redraw_after_throw(u)
+        u["throwing"] = None
+        self.throw_events.append(dict(phase="cancel",kind=kind,owner=u["id"],at=self.turn))
+
+    def redraw_after_throw(self, u):
+        # A chained grenade can interrupt the gun draw. A bullet cannot.
+        if not u.get("knife"):
+            uid = u["id"]
+            delay = weapon_loot.DEPLOY_MS[WEAPONS[u["gun"]].names[weapon_side(u)]]
+            self.next_shot_ms[uid] = max(self.next_shot_ms[uid], self.turn*TICK_MS + delay)
+            u["change_after_throw"] = self.turn + math.ceil(delay/TICK_MS)
 
     def release_throws(self):
         for u in self.units:
             pending = u["throwing"]
             if pending is None or (u["hp"] and self.turn < pending["release"]):
                 continue
-            u["throwing"] = None
             kind, uid = pending["kind"], u["id"]
             target = u["pos"] if pending["feet"] else pending["target"]
             feet = self.coordinate(u)
+            name = pending.get("lineup")
+            if name and u["hp"]:
+                # An early pull is legal only on the chosen approach. Recheck
+                # the actual feet after movement, including blocks and turns.
+                if self.airborne_thrower(u) or find_lineup(kind,u["pos"],target,feet) != name:
+                    if self.approaching_throw(u, kind, target) == name:
+                        self.set_release(u, self.turn + 1)
+                    else:
+                        self.stow_throw(u)
+                    continue
+            u["throwing"] = None
             solution = None if not u["hp"] or self.airborne_thrower(u) else throw_solution(kind,u["pos"],target,feet)
             if not solution:
                 self.throw_events.append(dict(phase="cancel",kind=kind,owner=uid,at=self.turn))
@@ -1070,14 +1113,11 @@ class LeagueGame(GroundGame, Game):
                     flight["requested_node"] = pending["requested"]
                 self.airborne.append(flight)
                 u[kind] = False
-            # Immediate re-equip, observed at grenade_thrown in GOTV. A chained
-            # grenade can interrupt this draw. Never lock the hands on cancel.
-            if not u.get("knife"):
-                delay = weapon_loot.DEPLOY_MS[WEAPONS[u["gun"]].names[weapon_side(u)]]
-                self.next_shot_ms[uid] = max(self.next_shot_ms[uid], self.turn*TICK_MS + delay)
-                u["change_after_throw"] = self.turn + math.ceil(delay/TICK_MS)
+            self.redraw_after_throw(u)
             self.events.append(f"{uid} 号投出{AREA_NAMES.get(kind,'闪光弹')}")
-            self.throw_events.append(dict(phase="release",kind=kind,owner=uid,at=self.turn,node=target,world_track=track,**extra))
+            self.throw_events.append(dict(phase="release",kind=kind,owner=uid,at=self.turn,node=target,
+                                          speed_ups=u["speed_ups"],walking=uid in self.walking,
+                                          world_track=track,**extra))
 
     def prepare_actions(self, orders, units):
         self.start_yaw = [u["yaw"] for u in self.units]
@@ -1112,6 +1152,26 @@ class LeagueGame(GroundGame, Game):
             if pos in AIR_NEXT or ((self.rails[uid].a,self.rails[uid].b) in JUMP_STEPS and 0 < self.rails[uid].fraction < 1):
                 # Committed traversal, including when a player requests a stop or shot.
                 orders[uid] = ["move", AIR_NEXT.get(pos,self.rails[uid].b)]
+            else:
+                order = orders.get(uid, ["wait"])
+                op = order[0]
+                if op in REACH_BY_KIND and len(order) > 1:
+                    if not u["throwing"] and not u["speed_ups"]:
+                        self.move_intent[uid] = None
+                    self.start_throw(u, op, list(order[1:]))
+                if u["throwing"]:
+                    if op in ("shoot", "switch", "knife"):
+                        self.stow_throw(u)
+                    elif op == "wait" or op in REACH_BY_KIND:
+                        # A grenade command occupies the hands, not the feet.
+                        # Relative steps already have a fixed endpoint; don't
+                        # re-issue them or their distance would grow each tick.
+                        order = self.move_intent[uid] or ["wait"]
+                        orders[uid] = order
+                if order[0] in ("move", "walk", "strafe") and type(order[1]) is int:
+                    self.move_intent[uid] = tuple(order)
+                else:
+                    self.move_intent[uid] = None
             op, *args = orders.get(uid, ["wait"])
             # Only bullets can be scheduled partway through the decision tick.
             change_ready = (not u["reload_at"] and gun_ready_at(u) <= self.turn
@@ -1196,8 +1256,6 @@ class LeagueGame(GroundGame, Game):
                     orders[uid] = ["wait"]
             elif op == "strafe":
                 orders[uid] = ["move", args[0]]
-            elif op in REACH_BY_KIND and args:
-                self.start_throw(u,op,args)
             elif op == "reload" and change_ready:
                 gun = u["gun"]
                 if u["ammo"][gun] < magazine(gun,weapon_side(u)) and u["reserve"][gun]:

@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import NamedTuple
 
 import cover
-from cs2_map import PACK, SCALE, XYZ
+from cs2_map import PACK, SCALE, XYZ, WALK_GOAL, directions
 
 
 class Lineup(NamedTuple):
@@ -38,6 +38,31 @@ def _group_index():
 
 
 _GROUPS = _group_index()
+
+
+_DESTINATIONS = frozenset((r.kind, r.target) for r in LINEUPS.values())
+
+
+def upcoming_lineup(kind, source, target, goal):
+    """Preview only the route the player is already taking. Never redirect them."""
+    if (kind, target) not in _DESTINATIONS:
+        return None
+    goal = WALK_GOAL[goal]
+    # Two lineups may land at the same node. An explicitly chosen launch
+    # site takes precedence over any setup passed on the way there.
+    at_goal = find_lineup(kind, goal, target)
+    if at_goal:
+        return at_goal
+    path = directions(goal)
+    while source != goal:
+        node = path.get(source)
+        if node is None or node == source:
+            break
+        name = find_lineup(kind, node, target)
+        if name:
+            return name
+        source = node
+    return None
 
 
 def lineup_options(name):

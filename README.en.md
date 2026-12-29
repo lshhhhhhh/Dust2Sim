@@ -6,6 +6,8 @@ CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Pyt
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins. A 12–12 score ends in a draw by default. Add `--overtime 4` to play up to four MR3 periods.
 
+**2.5.2** [Throwing on the move](docs/protocol.md#边跑边投). Use the existing smoke, flash, HE and fire actions while running or walking. During preparation, `wait` keeps the current movement. The referee checks the actual release position. Use `hold` to stop before a stationary throw.
+
 **2.5.1** [Directional aim](docs/aim-research.md). Visual shots use correlated Gaussian offsets calibrated with median absolute deviations from professional demos. Rifle tracking limits extreme upward errors. AWP `hit_pct` queries use finer sampling. The bot API stays compatible on both maps in Standard and Pro. A seed can produce different outcomes across versions.
 
 **2.4.5** [Lineup expansion](docs/utility.md). Recorded throws can land on props outside the walking graph. Airbursts keep the recorded 3D position. New smoke landings have dedicated server samples. The opening catalogue groups similar effects and keeps all previous lineups. Other throws appear at their launch positions in `me.lineup_variants`.
