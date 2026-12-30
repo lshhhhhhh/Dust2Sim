@@ -5,8 +5,8 @@ Features: distance (CS2 units), shooter and target speed, body exposure, the
 crosshair yaw error 31.25 ms before the shot, whether the shot continues a burst,
 and for some guns the error 203 ms before and whether the angle was held/tracked.
 
-Normal visual fire uses aim_ray. For the remaining cases, movement and flash recovery
-can still reduce accuracy.
+Normal visual fire uses aim_ray as soon as full white ends.
+Movement and reduced steadiness can still affect accuracy.
 Hearing-only estimates retain their conservative cap.
 """
 from collections import deque
@@ -143,7 +143,7 @@ def with_pro_aim(base):
                     diff = league.delta_angle(u["yaw"], start)
                     max_turn = league.TURN_SPEED * min(1., begin / league.TICK_MS)
                     yaw = (start + max(-max_turn, min(max_turn, diff))) % 360
-                    blind = max(u["blind_until"], u["flash_fade_until"]) > self.turn
+                    blind = u["blind_until"] > self.turn
                     units.append((tuple(self.coordinate(u)), yaw, u["hp"] > 0, blind))
                 frame = (self.shot_clock, units, self.optical_smoke())
                 if self.view_samples and self.view_samples[-1][0] == self.shot_clock:
@@ -209,7 +209,7 @@ def with_pro_aim(base):
                 if (u["speed_ups"] <= 5 and not u.get("knife") and not u.get("throwing")
                         and not self.airborne_thrower(u)
                         and max(league.gun_ready_at(u), u.get("weapon_action_turn",0),
-                                u["flash_fade_until"])*league.TICK_MS <= since
+                                u["blind_until"])*league.TICK_MS <= since
                         and last + WEAPONS["awp"].cycle_ms[weapon_side(u)] <= since
                         and all(g is not None and g <= 5 for g in
                                 (gap_at(lag,True,True) for lag in (203.125,109.375,31.25)))):
@@ -282,8 +282,7 @@ def with_pro_aim(base):
             return points, weights, share
 
         def uses_visual_ray(self,u,v,steadiness):
-            # The directional fits exclude flash recovery and impaired fire.
-            return (u["side"]!=v["side"] and u["flash_fade_until"]<=self.turn and
+            return (u["side"]!=v["side"] and u["blind_until"]<=self.turn and
                     (steadiness is None or steadiness>=u["steadiness"]))
 
         def fire_bullet(self, u, v, damage, *, steadiness=None):
@@ -337,11 +336,8 @@ def with_pro_aim(base):
                 extra = self.high_cover(u,visible)
                 if extra is not None:
                     p = shot_profile.adjust(p, HEAD_ONLY_HIT if extra[0] == 1 else UPPER_HIT)
-            # Professional samples exclude flash.
             if steadiness is not None:
                 p *= min(1., steadiness / max(1, u["steadiness"]))
-            if u["flash_fade_until"] > self.turn:
-                p *= max(0., (self.turn - u["blind_until"]) / (u["flash_fade_until"] - u["blind_until"]))
             return p
 
         def _body_chance(self, u, v, steadiness, *, ignore_smoke=False):

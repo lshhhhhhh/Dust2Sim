@@ -195,12 +195,17 @@ class VisualRayTests(unittest.TestCase):
             self.assertEqual(loss(8),loss(2))
             self.assertLess(loss(8)[0],loss(1)[0])
 
-    def test_flash_recovery_uses_separate_fit(self):
+    def test_first_visible_tick_uses_normal_ray_even_with_legacy_fade(self):
         g,u,v=lane()
         u["ammo"]["rifle"]=1
-        u["blind_until"]=g.turn-1
-        u["flash_fade_until"]=g.turn+1
-        with patch("aim_ray.fire",side_effect=AssertionError("unexpected visual fit")):
-            self.assertAlmostEqual(g.hit_chance(u,v),g.body_chance(u,v,None))
+        u["blind_until"]=g.turn
+        # An old snapshot may still carry the former visual fade deadline.
+        clean=g.hit_chance(u,v)
+        fallback=g.body_chance(u,v,50)
+        u["flash_fade_until"]=g.turn+16
+        self.assertAlmostEqual(g.body_chance(u,v,50),fallback)
+        with patch("aim_ray.fire",wraps=aim_ray.fire) as fire, \
+             patch("pro_aim.probability",side_effect=AssertionError("unexpected second fit")):
+            self.assertEqual(g.hit_chance(u,v),clean)
             self.assertTrue(g.fire_bullet(u,v,{}))
-            self.assertFalse(g._aim_stream)
+            fire.assert_called_once_with(g,u,v)

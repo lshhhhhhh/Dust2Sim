@@ -233,7 +233,8 @@ class VisionTests(unittest.TestCase):
         g.step({})
         cues = g.observe(0)["me"]["cues"]
         burst = g.step({})["bursts"][0]
-        return cues, burst, (self.u["blind_until"], self.u["flash_fade_until"])
+        me = g.observe(0)["me"]
+        return cues, burst, (me["blind_until"], me["flash_fade_until"])
 
     def test_smoke_hides_cue_but_not_burst(self):
         cues, burst, duration = self.flash(7000, 7003, smoke=False)
@@ -250,6 +251,43 @@ class VisionTests(unittest.TestCase):
         _, burst, duration = self.flash(1053, 5183)
         self.assertNotIn(0, burst["affected"])
         self.assertEqual(duration, (0, 0))
+
+    def test_flash_blocks_only_full_white_then_restores_contacts_and_shooting(self):
+        _, burst, duration = self.flash(7000, 7003, smoke=False)
+        g, u, v = self.g, self.u, self.v
+        end = g.turn + burst["affected"][0]
+        self.assertGreater(end, g.turn)
+        self.assertEqual(duration, (end, end))
+        ally = next(a for a in g.state(0)["allies"] if a["id"] == 0)
+        self.assertEqual(ally["flash_fade_until"], end)
+        shoot = {0:dict(action=["shoot", 5])}
+        ammo = u["ammo"]["pistol"]
+        while g.turn < end:
+            self.assertFalse(self.contacts())
+            self.assertEqual(g.hit_chance(u, v), 0.)
+            self.assertFalse(g.step(shoot)["shots"])
+        self.assertEqual(u["ammo"]["pistol"], ammo)
+        self.assertTrue(self.contacts())
+        self.assertTrue(g.uses_visual_ray(u, v, None))
+        self.assertGreater(g.hit_chance(u, v), 0.)
+        self.assertTrue(any(g.step(shoot)["shots"] for _ in range(4)))
+
+    def test_zero_white_does_not_reset_aim_or_invent_a_lockout(self):
+        _, burst, duration = self.flash(7000, 7003, smoke=False, back=True)
+        self.assertEqual(burst["affected"][0], 0)
+        self.assertEqual(duration, (0, 0))
+        self.assertFalse(self.g.view_samples[-1][1][0][3])
+
+    def test_weaker_flash_does_not_cancel_existing_white_or_extend_it_by_fade(self):
+        _, burst, duration = self.flash(7000, 7003, smoke=False)
+        g = self.g
+        end = g.turn + burst["affected"][0]
+        self.u["yaw"] = (self.u["yaw"] + 180) % 360
+        g.flashes.append(dict(id=78, owner=5, start=g.turn, path=[7003]*2, first_seen={}))
+        self.assertEqual(g.step({})["bursts"][0]["affected"][0], 0)
+        self.assertGreater(end, g.turn)
+        me = g.observe(0)["me"]
+        self.assertEqual((me["blind_until"], me["flash_fade_until"]), (end, end))
 
     def test_screen_edges_and_yaw_wrap(self):
         # 1920x1080, focal length 720. Both edge pixels are inside.

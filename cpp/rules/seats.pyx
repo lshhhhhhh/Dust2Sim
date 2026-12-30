@@ -69,6 +69,7 @@ class SeatGame(LeagueGame):
         captain = self.captains[me["side"]]
         feet = self.coordinate(me)
         own = dict(me, node=me["pos"], pos=list(feet[:2]), cues=[], smoke_cues=self.smoke_cues(me),
+                   flash_fade_until=me["blind_until"],  # compatibility alias for older scripts
                    has_c4=self.winner is None and seat==self.c4_carrier,zones=self.visible_zones(me),
                    role="captain" if seat == captain else "member")
         own.update(move_blocked=seat in self.blocked,use_site=self.site_for_unit(me),lateral=lateral.status(self.rails[seat],self.relative_moves.get(seat)))

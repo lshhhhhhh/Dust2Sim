@@ -30,8 +30,8 @@ POST_ROUND_TICKS = ticks(5)
 FLASH_TICKS = ticks(1.625)
 # Flashbang, measured on a CS2 2000952 server and client, 2026-12-11.
 # Effect length falls linearly with distance (CS2 units) and is scaled by the
-# angle between the view and the burst. The screen stays fully white for the
-# effect length minus FLASH_FADE_SECONDS, then fades.
+# angle between the view and the burst. Only full white affects play.
+# Subtract the visual tail from the measured duration, as in CS2Live.
 FLASH_BASE_SECONDS = 5.36
 FLASH_SECONDS_PER_UNIT = 0.00178
 FLASH_FADE_SECONDS = 3.25
@@ -527,7 +527,7 @@ class LeagueGame(GroundGame, Game):
             u.update(he=False,fire=False,defuse_kit=False,throwing=None,hands_after_throw=0,gun_after_throw=0)
             u.update(accounts[u["side"]]["players"][u["id"]%5])
             u.update(hp=100, yaw=270 if u["side"] == 0 else 90, blind_until=0, reload_at=0,
-                     speed=0.0, steadiness=100, flash_fade_until=0)
+                     speed=0.0, steadiness=100)
             issue_ammo(u)
         self.init_ground()
 
@@ -668,6 +668,8 @@ class LeagueGame(GroundGame, Game):
         state["dropped_c4"] = None
         for u in state["allies"]:
             actor = self.units[u["id"]]
+            # Legacy script key, never an independent gameplay timer.
+            u["flash_fade_until"] = actor["blind_until"]
             u.update(self.damage_feedback(actor))
             u["ground_weapons"] = weapon_loot.seen(self,actor)
             u.update(throw_status(actor))
@@ -1661,7 +1663,7 @@ class LeagueGame(GroundGame, Game):
         return self.chance_at_node(u,v["pos"],v["speed"],steadiness,exposure=exposure,distance=distance)
 
     def chance_at_node(self, u, node, speed, steadiness=None, *, exposure=None, distance=None):
-        if u["pos"] in AIR_NEXT:
+        if u["blind_until"] > self.turn or u["pos"] in AIR_NEXT:
             return 0.
         weapon = WEAPONS[u["gun"]]
         exposed = exposure_percent(u["pos"],node) if exposure is None else exposure
@@ -1672,8 +1674,6 @@ class LeagueGame(GroundGame, Game):
         stability = u["steadiness"] if steadiness is None else steadiness
         chance *= stability / 100
         chance *= (0.55+0.45*exposed/100)*(1-0.18*speed)
-        if u["flash_fade_until"] > self.turn:
-            chance *= max(0., (self.turn-u["blind_until"]) / (u["flash_fade_until"]-u["blind_until"]))
         return chance
 
     def armored_damage(self, unit, amount, he=0, bullet=0, fire=0):
@@ -1812,11 +1812,9 @@ class LeagueGame(GroundGame, Game):
                 if not effect:
                     continue
                 full = ticks(max(0., effect - FLASH_FADE_SECONDS))
-                fade_until = self.turn + ticks(effect)
-                if fade_until > u["flash_fade_until"]:
-                    # A stronger flash restarts the fade from its own full-white end.
+                # A zero-white burst must not reset ongoing aim or a held angle.
+                if full:
                     u["blind_until"] = max(u["blind_until"], self.turn+full)
-                    u["flash_fade_until"] = fade_until
                 affected[u["id"]] = full
             notice = {uid:self.turn-t for uid,t in f["first_seen"].items()}
             burst = dict(owner=f["owner"], node=node, notice=notice, affected=affected,

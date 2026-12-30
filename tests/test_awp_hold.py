@@ -64,8 +64,29 @@ class HeldAWPTests(unittest.TestCase):
         game.last_fire[7,"awp"]=game.turn*league.TICK_MS-1455
         self.assertNotEqual(game.shot_angles(u,v,"recent")[0],"awp_hold")
         game.last_fire.clear()
-        u["flash_fade_until"]=game.turn
+        u["blind_until"]=game.turn
         self.assertNotEqual(game.shot_angles(u,v,"recent")[0],"awp_hold")
+        # An ordinary fresh hold is enough even during the visual fade.
+        u["flash_fade_until"]=game.turn+16
+        game.step({})
+        game.step({})
+        self.assertEqual(game.shot_angles(u,v,"recent")[0],"awp_hold")
+
+    def test_distant_flash_does_not_reset_a_held_angle(self):
+        game,u,v=duel()
+        reference,a,b=duel()
+        for _ in range(2):
+            game.step({})
+            reference.step({})
+        self.assertEqual(game.posted_trigger(u,v),"awp")
+        # At 1325 units this front-facing flash has no full-white ticks.
+        game.flashes.append(dict(id=1, owner=3, start=game.turn,
+                                 path=[v["pos"]]*2, first_seen={}))
+        burst=game.step({})["bursts"][0]
+        reference.step({})
+        self.assertEqual(burst["affected"][7],0)
+        self.assertEqual(game.posted_trigger(u,v),"awp")
+        self.assertEqual(game.hit_chance(u,v),reference.hit_chance(a,b))
 
     def test_hold_timing_uses_contiguous_sight(self):
         game,u,v=duel()
@@ -137,8 +158,9 @@ class HeldAWPTests(unittest.TestCase):
         u["distracted_until"] = game.turn + 1
         self.assertAlmostEqual(game.hit_chance(u, v), p)
         u["distracted_until"] = 0
-        u["blind_until"], u["flash_fade_until"] = game.turn - 1, game.turn + 1
-        self.assertAlmostEqual(game.hit_chance(u, v), fallback * .5)
+        u["flash_fade_until"] = game.turn + 1
+        self.assertAlmostEqual(game.hit_chance(u, v), p)
+        self.assertAlmostEqual(game.hit_chance(u, v, steadiness=50), fallback * .5)
 
 
 if __name__ == "__main__":
