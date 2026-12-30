@@ -1,4 +1,5 @@
 include release.json requirements.txt
+include ancient_pack.py ancient_throws.json tools/import_ancient.py tools/ancient-files.json
 include smoke_data/de_dust2.smk dust2_throws.json tools/maps/dust2_smoke_anchors.json
 include smoke_data/de_inferno.smk inferno_throws.json tools/maps/inferno_setups.json
 include tools/inferno-files.json tools/import_inferno.py tools/import_map.py tools/map-files.json

@@ -1,6 +1,8 @@
 /.cache/
 /dust2/
 /inferno/
+/ancient/
+/smoke_data/de_ancient.smk
 /input/
 /out/
 /.venv/

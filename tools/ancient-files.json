@@ -1,0 +1,54 @@
+{
+  "ancient/c4-health.bin.gz": {
+    "bytes": 6339,
+    "sha256": "a4617b88eeaf393c1859ee3731dfeb1d1b8d4940c0ac03c33fdfa921b30242d8"
+  },
+  "ancient/de_ancient.mesh": {
+    "bytes": 7801756,
+    "sha256": "991bd47e39c47ab07c74bd64fd76103c90cc569acce2ecda6b6adfe3064e3d02"
+  },
+  "ancient/exposure.bin.gz": {
+    "bytes": 957352,
+    "sha256": "b543c71710fa92eedba52e918eafcc9c3de99409d6e3bfee64d7498b42a23b82"
+  },
+  "ancient/flat-tiles.bin.gz": {
+    "bytes": 36740,
+    "sha256": "079e4d72c63bc7f6d55fff2e916f58e974f99c443f500c059b8c31f8c3f684db"
+  },
+  "ancient/lateral-heights.bin.gz": {
+    "bytes": 1297456,
+    "sha256": "7b64869764c0a2331feb90cc5a59d2953205a457d4a0115cd6f1e360bfd83be1"
+  },
+  "ancient/locations.json": {
+    "bytes": 386,
+    "sha256": "046f876a41d310850de1b209eb63ed62c60f1e73077f0307c1f5869f9c7c0bea"
+  },
+  "ancient/navigation.json": {
+    "bytes": 519532,
+    "sha256": "ae7d673745726789e44dbf0b8a733db6259641f50ce0893422d689cd30d8a718"
+  },
+  "ancient/ramp-creases.bin.gz": {
+    "bytes": 262133,
+    "sha256": "b54aae564148891be28e352ce261eaf5ef427f73e0964b9c3470240cab97c1be"
+  },
+  "ancient/ramp-edges.bin.gz": {
+    "bytes": 959215,
+    "sha256": "c3c8d7af64dfd35a7b861f96b4b98361d2004ab5dfb0c7077795d0f782f3e396"
+  },
+  "ancient/ramp-tiles.bin.gz": {
+    "bytes": 306083,
+    "sha256": "6ab782a527f624e110a52937b4526d4b8191a00a69a782a84136b48cbec1d3b5"
+  },
+  "ancient/shot_clearance.bin.gz": {
+    "bytes": 3808267,
+    "sha256": "c8c54b145eb4a5f52d1af7d3a6d83da20dca61eef428124c2ab33c8db43693f7"
+  },
+  "ancient/visibility.bin.gz": {
+    "bytes": 558776,
+    "sha256": "9271213ea55a165e7b5034ad8854e56b5338668676d4a9a2ff05c6e538a6471d"
+  },
+  "smoke_data/de_ancient.smk": {
+    "bytes": 56661417,
+    "sha256": "f3501edfc97802347fc7345e25a71de5b05e0c09037da8491302ad2645a0747a"
+  }
+}
