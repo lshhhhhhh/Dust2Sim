@@ -1,12 +1,13 @@
 """Map-constrained world-space motion between contacts and the navigation guide."""
 import math
+from typing import NamedTuple
 
 import contacts
 import lateral
 import ramp_ground
-from bodies import SCALE
-from locomotion import ACCELERATE, FRICTION, STOP_SPEED, STEP_MS, Rail
-from cs2_map import PACK, EDGES, JUMP_STEPS, XYZ
+from bodies import SCALE, WIDTH, HEIGHT
+from locomotion import ACCELERATE, FRICTION, STOP_SPEED, STEP_MS, YIELD_TICKS, Rail, conflict
+from cs2_map import PACK, EDGES, JUMP_STEPS, XYZ, AIR_NEXT
 
 RECOVER_SEAMS = PACK.recover_seams
 
@@ -60,7 +61,84 @@ def project(old,new,p):
     return min(candidates,key=lambda state:math.dist(p,state.point()))
 
 
-def steer(start,old,new,request,goal,previous,maximum,cap,surface,tagged=False):
+class Sidestep(NamedTuple):
+    partner: int
+    goal: int
+    partner_goal: int
+    until: int
+    target: tuple
+
+
+def sidestep_target(game,i,j):
+    """Look along the contact plane, leaving a half-hull of clearance."""
+    p,q=game.coords[i],game.coords[j]
+    axis=int(abs(p[0]-q[0])<abs(p[1]-q[1]))
+    if abs(abs(p[axis]-q[axis])-WIDTH)>1e-6 or abs(p[2]-q[2])>=HEIGHT:
+        return None
+    tangent=1-axis
+    sign=1 if p[tangent]>=q[tangent] else -1
+    for side in (sign,-sign):
+        target=list(p)
+        target[tangent]+=side*WIDTH*1.5
+        if abs(target[tangent]-q[tangent])<WIDTH:
+            continue
+        # Check the way out and a continuous way back. Only teammates
+        # inform the choice. All bodies still collide on every substep.
+        foot=ramp_ground.trace(p,target,project=True)
+        if foot is None or not supported(foot,game.rails[i].point()):
+            continue
+        if any(k!=i and u['hp'] and u['side']==game.units[i]['side']
+               and conflict(p,foot,game.coords[k],game.coords[k]) for k,u in enumerate(game.units)):
+            continue
+        return foot
+    return None
+
+
+def update_sidesteps(game,previous,blocked,moves):
+    """Last resort when two moving teammates are still in contact after a full tick."""
+    busy=set()
+    for i,step in tuple(game.sidestep.items()):
+        j=step.partner
+        # A new order must get a chance to move before considering a new
+        # sidestep. The blocked samples still describe the old order.
+        busy.update((i,j))
+        if (game.turn>=step.until or moves.get(i)!=step.goal or moves.get(j)!=step.partner_goal
+                or not game.units[i]['hp'] or not game.units[j]['hp']):
+            del game.sidestep[i]
+    if not previous:
+        return
+    stalled=[]
+    for i in blocked.intersection(moves):
+        s=game.rails[i]
+        # Give a newly selected nav route a full turn. A route that was
+        # itself blocked must not suppress the fallback indefinitely.
+        route=game.yielding.get(i)
+        if route is not None and route[1]==game.turn+YIELD_TICKS:
+            continue
+        if (i in busy or i in game.contact_chords
+                or not isinstance(s,Rail) or s.node in AIR_NEXT or (s.a,s.b) in JUMP_STEPS
+                or moves[i]==s.node or not game.units[i]['hp']):
+            continue
+        # Sub-unit jitter against a body is not progress along the route.
+        if all(math.dist(row[i],game.coords[i])*SCALE<1. for row in previous):
+            stalled.append(i)
+    # Lower priority tries first. If a wall blocks both sides, try the partner.
+    stalled.sort(key=lambda i:(i-game.priority_offset)%10,reverse=True)
+    for i in stalled:
+        if i in busy:
+            continue
+        for j in stalled:
+            if i==j or j in busy or game.units[i]['side']!=game.units[j]['side']:
+                continue
+            target=sidestep_target(game,i,j)
+            if target is not None:
+                game.yielding.pop(i,None)
+                game.sidestep[i]=Sidestep(j,moves[i],moves[j],game.turn+YIELD_TICKS,target)
+                busy.update((i,j))
+                break
+
+
+def steer(start,old,new,request,goal,previous,maximum,cap,surface,tagged=False,aside=None):
     """After a glancing hit keep actual velocity and steer towards the same waypoint."""
     base = old.point()
     nominal = new.point()
@@ -79,10 +157,12 @@ def steer(start,old,new,request,goal,previous,maximum,cap,surface,tagged=False):
     # Very small residuals after contact can straddle a tile seam forever.
     # Rejoin the existing swept rail within the next step, still subject to
     # the regular player collision checks in resolve().
-    if (RECOVER_SEAMS and goal is not None and isinstance(old,Rail)
+    if (aside is None and RECOVER_SEAMS and goal is not None and isinstance(old,Rail)
             and math.dist(start[:2],base[:2])*SCALE < .01
             and abs(start[2]-base[2])*SCALE < 1.5 and can_walk(start,base)):
         return tuple(base), (0.,0.)
+    if aside is not None:
+        waypoint=aside
     wish = tuple(waypoint[k]-start[k] for k in (0,1))
     distance = math.hypot(*wish)
     speed = math.hypot(*previous)
@@ -140,10 +220,10 @@ def steer(start,old,new,request,goal,previous,maximum,cap,surface,tagged=False):
         foot = ramp_ground.trace(start,end,project=True) if surface else end
         if foot is not None:
             return foot,tuple((foot[k]-start[k])*SCALE/DT for k in (0,1))
-    # Some floor tiles end just inside a valid, swept NAV chord.
-    # A contact can leave the nearest projection over a gap in the tile grid.
-    # Backtrack to a supported point on that same edge, inside the speed budget.
-    if RECOVER_SEAMS and goal is not None and isinstance(old,Rail) and old.a!=old.b:
+    # On any map a contact can leave the nearest projection over a gap in
+    # the sampled floor. Only after both ordinary steps failed, backtrack
+    # to a supported point on this same edge, inside the speed budget.
+    if goal is not None and isinstance(old,Rail) and old.a!=old.b:
         length = math.dist(XYZ[old.a], XYZ[old.b])*SCALE
         budget = max(math.hypot(*delta), .5*ACCELERATE*maximum*DT**2/SCALE)
         for units in (0.5, 1, 2, 4, 8, 16, 32, 48, 60):
@@ -173,14 +253,20 @@ def resolve(game,states,plans,starts,ends,alive,moves,maximum,caps=None):
             # describes a route; keep its flat-ground yielding envelope there.
             modes[i] = (i in continuing or isinstance(states[i],lateral.Offset) or isinstance(plans[i],lateral.Offset)
                         or ramp_ground.inclined(starts[i]) or ramp_ground.inclined(guide_ends[i]))
-            # At a floor seam a teammate can push the feet off
-            # the flat grid onto a valid, nearly level ramp. Rejoin via the
-            # same swept surface checks as a slope, never by snapping.
-            if RECOVER_SEAMS and not modes[i] and i in moves and isinstance(states[i], Rail):
-                base = states[i].point()
-                if (math.dist(starts[i], base) > 1e-7 and not flat_supported(starts[i], base)
-                        and supported(starts[i], base)):
-                    modes[i] = True
+            # A player yielding or turning onto a detour can rejoin on flat
+            # ground while the step away from contact needs the ramp. Only
+            # consider an explicit detour on this edge, not a stale route.
+            if not modes[i] and i in moves and isinstance(states[i], Rail):
+                state = states[i]
+                detour = game.ground_detours.get(i)
+                avoiding = i in game.yielding or (detour is not None and (state.a,state.b) in detour[1])
+                if RECOVER_SEAMS or avoiding:
+                    base = state.point()
+                    if (math.dist(starts[i], base) > 1e-7
+                            and (not flat_supported(starts[i], base)
+                                 or (avoiding and not flat_supported(base, guide_ends[i])))
+                            and supported(starts[i], base)):
+                        modes[i] = True
         return modes[i]
     for i in alive:
         if i in game.contact_chords:
@@ -201,14 +287,18 @@ def resolve(game,states,plans,starts,ends,alive,moves,maximum,caps=None):
             if ratio==1.:
                 guided[i] = cursor._replace(velocity=guided[i].velocity)
             free[i] = tuple((ends[i][k]-starts[i][k])*SCALE/DT for k in (0,1))
-        elif math.dist(starts[i],states[i].point()) > 1e-7:
+        elif i in game.sidestep or math.dist(starts[i],states[i].point()) > 1e-7:
             cap = maximum[i]*(lateral.WALK_RATIO if i in game.walking else 1.)
             tagged = caps is not None and i in caps
             if tagged:
                 cap=caps[i]
+            aside=game.sidestep.get(i)
+            if aside:
+                modes[i]=True
             ends[i],free[i] = steer(starts[i],states[i],plans[i],game.relative_moves.get(i),
-                                    moves.get(i),game.slide_velocity.get(i,(0.,0.)),maximum[i],cap,surface(i),tagged)
-            if (RECOVER_SEAMS and i in moves and ends[i] == starts[i]
+                                    moves.get(i),game.slide_velocity.get(i,(0.,0.)),maximum[i],cap,surface(i),tagged,
+                                    aside.target if aside else None)
+            if (i in moves and ends[i] == starts[i]
                     and guide_ends[i] != states[i].point() and moves[i] != states[i].node):
                 game.blocked.add(i)
         if i in free and i not in game.edge_markers and ends[i]!=starts[i] and game.exits_smoke(starts[i],ends[i]):

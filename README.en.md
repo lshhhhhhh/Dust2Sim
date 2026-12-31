@@ -6,6 +6,8 @@ CS2Sim is the 5v5 match simulator used in the AI CS Major. Write a player in Pyt
 
 Each player makes a decision every 200 milliseconds. Regulation uses MR12. Teams switch sides after round 12. The first team to reach 13 wins. A 12–12 score ends in a draw by default. Add `--overtime 4` to play up to four MR3 periods.
 
+**2.5.4** [Movement](docs/protocol.md) now lets players recover their route across floor seams after contact. When two moving teammates block each other and standard detours fail, one can step aside on verified ground. Stationary teammates keep their positions. Existing scripts need no changes.
+
 **2.5.3** [Flashbangs](docs/protocol.md) prevent players from seeing enemies or shooting during full white. Normal aiming resumes as soon as full white ends, with no accuracy penalty during the visual fade. Flashes that cause no full white leave a held angle intact.
 
 **2.5.2** [Throwing on the move](docs/protocol.md#边跑边投). Use the existing smoke, flash, HE and fire actions while running or walking. During preparation, `wait` keeps the current movement. The referee checks the actual release position. Use `hold` to stop before a stationary throw.

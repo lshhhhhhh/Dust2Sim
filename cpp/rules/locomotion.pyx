@@ -28,6 +28,7 @@ def held_speed(u):
 
 
 WALK_RATIO = .52
+YIELD_TICKS = 5
 ACCELERATE = 5.5
 FRICTION = 5.2
 STOP_SPEED = 80.0
@@ -311,6 +312,7 @@ class GroundGame:
         self.contact_samples={}
         self.ground_detours={}
         self.yielding={}
+        self.sidestep={}
         self.relative_moves={}
         self.pending_tags=deque()
         self.tags={}
@@ -394,6 +396,7 @@ class GroundGame:
     def ground_step(self,units,moves):
         import lateral
         import slide_ground
+        previous=self.ground_samples
         self.ground_samples=[]
         self.sampled_motion=[]
         targets=[(i,a[1],None,"") for i,a in self.firing_orders.items()
@@ -425,7 +428,7 @@ class GroundGame:
         for i in last_blocked.intersection(moves):
             if isinstance(self.rails[i],lateral.Offset):
                 continue
-            if i in self.yielding:
+            if i in self.yielding or i in self.sidestep:
                 continue
             occupied=nearby_bodies(i)
             route=local_detour(self.rails[i],self.coords[i],moves[i],occupied)
@@ -444,7 +447,7 @@ class GroundGame:
                         continue
                     space=passing_space(self.rails[i],self.coords[i],self.coords[j],occupied)
                     if space:
-                        self.yielding[i]=(moves[i],self.turn+5,*space)
+                        self.yielding[i]=(moves[i],self.turn+YIELD_TICKS,*space)
         for i,goal in list(moves.items()):
             s=self.rails[i]
             toward=routing(goal)[0].get(s.node,s.node)
@@ -453,6 +456,8 @@ class GroundGame:
                 self.rails[i]=s.stopped()
                 self.slide_velocity.pop(i,None)
                 del moves[i]
+        if self.sidestep or len(last_blocked)>=2:
+            slide_ground.update_sidesteps(self,previous,last_blocked,moves)
         for begin in range(0,TICK_MS,STEP_MS):
             alive=[u["id"] for u in units if u["hp"]]
             states=self.rails.copy()
@@ -478,6 +483,11 @@ class GroundGame:
                         launches.setdefault(route[-1],[]).append(i)
                     return free
                 state=states[i]
+                if i in self.sidestep:
+                    # The feet move through steer(); do not advance the
+                    # route or commit a jump while yielding off the guide.
+                    plans[i]=state.stopped()
+                    continue
                 request=self.relative_moves.get(i)
                 micro=None
                 if (isinstance(state,lateral.Offset) or request is not None) and state.node not in AIR_NEXT and (state.a,state.b) not in JUMP_STEPS:

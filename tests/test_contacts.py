@@ -5,8 +5,9 @@ import unittest
 
 import contacts
 import lateral
-from bodies import SCALE,WIDTH
-from locomotion import Rail, passing_space
+from bodies import SCALE,WIDTH,HEIGHT
+from locomotion import Rail, STEP_MS, held_speed, passing_space
+from map_dust2 import ENTRANCES, MID_DOORS, XYZ
 from seats import SeatGame
 import slide_ground
 from team_buy import BUY_TICKS
@@ -107,12 +108,131 @@ class ContactTests(unittest.TestCase):
             self.assertGreaterEqual(max(abs(p[k]-blocker[k]) for k in (0,1)),WIDTH-1e-5)
         self.assertFalse(slide_ground.supported(start,(start[0],start[1],start[2]+20)))
 
+    def test_short_seam_can_resume_from_a_stopped_slide(self):
+        # After glancing off another runner, the feet can be on real ground
+        # while the nearest point on the sloping guide is below that ground.
+        g=SeatGame(10,1230)
+        for _ in range(BUY_TICKS):
+            g.step({})
+        rail=Rail(5570,5594,.7698488451891118,0.)
+        start=(617.2697703067024,683.682073997231,2.0738636363636362)
+        self.assertTrue(slide_ground.supported(start,start))
+        self.assertFalse(slide_ground.supported(start,rail.point()))
+        g.rails[0]=rail
+        g.units[0]['pos']=rail.node
+        g.coords[0]=start
+        g.slide_velocity[0]=(0.,0.)
+        g.surface_sliders={0}
+        goal=ENTRANCES['short']
+        stride=held_speed(g.units[0])*STEP_MS/1000
+        previous=start
+        for _ in range(18):
+            frame=g.step({0:{'action':['move',goal]}})
+            for row in [*frame['ground_steps'],g.coords]:
+                p=row[0]
+                self.assertLessEqual(math.dist(p[:2],previous[:2])*SCALE,stride+.001)
+                previous=p
+        self.assertGreater(math.dist(start,g.coords[0])*SCALE,128)
+        self.assertLess(math.dist(g.coords[0],XYZ[goal]),math.dist(start,XYZ[goal]))
+
+    def test_runners_clear_seams_after_spawn_contact(self):
+        short,long=ENTRANCES['short'],ENTRANCES['long']
+        routes=((0,[short]*3+[long]*2),(0,[short]*5),(5,[MID_DOORS]*5))
+        for (first,goals),knife in itertools.product(routes,(False,True)):
+            with self.subTest(first=first,goals=goals,knife=knife):
+                g=SeatGame(10,2033120)
+                for _ in range(BUY_TICKS):
+                    g.step({})
+                orders={i:{'action':['move',goal]} for i,goal in enumerate(goals,first)}
+                if knife:
+                    g.step({i:{'action':['knife']} for i in orders})
+                # All five must pass near their goal. They cannot occupy one spot.
+                pending=set(orders)
+                for _ in range(140):
+                    g.step(orders)
+                    pending={i for i in pending if math.dist(g.coords[i],XYZ[goals[i-first]])*SCALE>128}
+                    if not pending:
+                        break
+                self.assertFalse(pending)
+
     def test_short_navigation_edges_can_yield_beyond_one_neighbor(self):
         state=Rail(7934,950,0.,0.)
         blocker=(188.18272727272725,580.45,7.29935)
         goal,route=passing_space(state,state.point(),blocker,[blocker])
         self.assertNotEqual(goal,route[state.node])
         self.assertEqual(goal,route[route[state.node]])
+
+    def test_tunnel_queue_can_pass_without_crossing_bodies(self):
+        g=SeatGame(10,2033120)
+        for _ in range(BUY_TICKS):
+            g.step({})
+        g.step({i:{'action':['knife']} for i in range(5)})
+        goal=ENTRANCES['tunnels']
+        orders={i:{'action':['move',goal]} for i in range(5)}
+        pending=set(orders)
+        for _ in range(170):
+            prev=g.coords[:5]
+            frame=g.step(orders)
+            for row in [*frame['ground_steps'],g.coords]:
+                for i in orders:
+                    self.assertLessEqual(math.dist(prev[i][:2],row[i][:2])*SCALE,
+                                         held_speed(g.units[i])*STEP_MS/1000+.001)
+                for a,b in itertools.combinations(row[:5],2):
+                    if abs(a[2]-b[2])<HEIGHT:
+                        self.assertGreaterEqual(max(abs(a[k]-b[k]) for k in (0,1)),WIDTH-.0001)
+                prev=row
+            pending={i for i in pending if math.dist(g.coords[i],XYZ[goal])*SCALE>128}
+            if not pending:
+                break
+        self.assertFalse(pending)
+
+    def test_blocked_yield_does_not_lock_a_walking_ct_column(self):
+        # With seat 6 first in the seeded priority, the route offered
+        # to 7 is itself blocked by the third teammate in the queue.
+        g=SeatGame(10,2033126)
+        for _ in range(BUY_TICKS):
+            g.step({})
+        orders={i:{'action':['walk',MID_DOORS]} for i in range(5,10)}
+        pending=set(orders)
+        for _ in range(140):
+            g.step(orders)
+            pending={i for i in pending if math.dist(g.coords[i],XYZ[MID_DOORS])*SCALE>128}
+            if not pending:
+                break
+        self.assertFalse(pending)
+
+    def test_sidestep_requires_two_moving_teammates_and_stops_on_order_change(self):
+        g=SeatGame(10,2033120)
+        for _ in range(BUY_TICKS):
+            g.step({})
+        # Recreate a pair touching at the tunnel entrance with no free guide.
+        for i,node in [(1,964),(2,7934)]:
+            g.rails[i]=Rail(node,node,0.,0.)
+            g.units[i]['pos']=node
+            g.coords[i]=tuple(XYZ[node])
+        x,y,_=g.coords[2]
+        g.coords[1]=(x+WIDTH,y,g.coords[1][2])
+        blocked={1,2}
+        goals={i:ENTRANCES['tunnels'] for i in blocked}
+        prior=[g.coords.copy() for _ in range(7)]
+        slide_ground.update_sidesteps(g,prior,blocked,{1:goals[1]})
+        self.assertFalse(g.sidestep)
+        side=g.units[2]['side']
+        g.units[2]['side']=g.units[5]['side']
+        slide_ground.update_sidesteps(g,prior,blocked,goals)
+        self.assertFalse(g.sidestep)
+        g.units[2]['side']=side
+        slide_ground.update_sidesteps(g,prior,blocked,goals)
+        self.assertEqual(len(g.sidestep),1)
+        i,step=next(iter(g.sidestep.items()))
+        self.assertTrue(slide_ground.supported(g.coords[i],step.target))
+        self.assertTrue(slide_ground.supported(step.target,g.rails[i].point()))
+        slide_ground.update_sidesteps(g,prior,blocked,{**goals,i:MID_DOORS})
+        self.assertFalse(g.sidestep)
+        slide_ground.update_sidesteps(g,prior,blocked,goals)
+        self.assertEqual(len(g.sidestep),1)
+        slide_ground.update_sidesteps(g,prior,blocked,{i:goals[i]})
+        self.assertFalse(g.sidestep)
 
     def test_five_seats_at_b_tunnel_hold_and_release(self):
         g=SeatGame(10,6403)
